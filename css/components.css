@@ -1814,8 +1814,9 @@ textarea.form-control {
   }
 }
 
-/* Hak Akses Kategori READER: Sembunyikan Menu Users & Tombol Tambah/Edit/Hapus/Simpan Sheet */
+/* Hak Akses Kategori READER: Sembunyikan Menu Users, Menu Pengaturan & Tombol Tambah/Edit/Hapus/Simpan Sheet */
 body.role-reader [data-tab="users"],
+body.role-reader [data-tab="sync"],
 body.role-reader #btn-push-sheet,
 body.role-reader #btn-add-program,
 body.role-reader #btn-add-kegiatan,

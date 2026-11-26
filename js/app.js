@@ -58,7 +58,7 @@ function closeMobileSidebar() {
 
 export function navigateToTab(tabName, options = {}) {
   if (!TAB_META[tabName]) tabName = 'dashboard';
-  if (tabName === 'users' && store.isLoggedIn() && !store.isAdmin()) {
+  if ((tabName === 'users' || tabName === 'sync') && store.isLoggedIn() && !store.isAdmin()) {
     tabName = 'dashboard';
   }
   currentTab = tabName;
@@ -91,7 +91,7 @@ function renderActiveTab() {
 
   if (!store.isLoggedIn()) {
     renderLoginPage(() => {
-      if (currentTab === 'users' && !store.isAdmin()) {
+      if ((currentTab === 'users' || currentTab === 'sync') && !store.isAdmin()) {
         currentTab = 'dashboard';
       }
       updateShellBadgesAndSyncStatus();
@@ -100,7 +100,7 @@ function renderActiveTab() {
     return;
   }
 
-  if (currentTab === 'users' && !store.isAdmin()) {
+  if ((currentTab === 'users' || currentTab === 'sync') && !store.isAdmin()) {
     navigateToTab('dashboard');
     return;
   }
