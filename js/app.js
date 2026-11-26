@@ -6,7 +6,7 @@
  */
 
 import { store } from './state/store.js?v=202705';
-import { renderDashboardView } from './features/dashboardView.js?v=202705';
+import { renderDashboardView } from './features/dashboardView.js?v=202708';
 import { renderDppkView } from './features/dppkView.js?v=202705';
 import { renderRabView } from './features/rabView.js?v=202705';
 import { renderKalenderView } from './features/kalenderView.js?v=202705';

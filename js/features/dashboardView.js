@@ -1,11 +1,29 @@
 /**
  * Fitur 1: Dashboard Ringkasan & Analisa Perencanaan (DPPK & RAB)
- * Menampilkan KPI Total Anggaran, Total Program, Kegiatan, Item RAB,
- * Distribusi Anggaran per Kegiatan, dan Shortcut Cepat ke DPPK / RAB.
+ * Menampilkan:
+ * - 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran)
+ * - Alur Kerja & Integrasi Otomatis DPPK <-> RAB <-> Kalender Kerja
+ * - Tabel 1: Rekapitulasi Berdasarkan Satuan Kerja (Nama, Jml Kegiatan, Total Anggaran, % dari Total + Progress Bar)
+ * - Tabel 2: Rekapitulasi Berdasarkan Sub Satuan Kerja (Nama, Jml Kegiatan, Total Anggaran, % dari Total + Progress Bar)
+ * - Tabel 3: 10 Kegiatan dengan Anggaran Terbesar (Kegiatan, Satuan Kerja, Sub Satuan Kerja, Anggaran, % dari Total + Progress Bar)
+ * - Tabel Rekapitulasi Anggaran Kegiatan & Jadwal Pelaksanaan
  */
 
 import { store } from '../state/store.js?v=202705';
 import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202705';
+
+function renderPctWithProgressBar(pct, barColor = 'var(--primary-600)') {
+  const safePct = Math.max(0, Math.min(100, Number(pct) || 0));
+  const label = `${(Number(pct) || 0).toFixed(1)}%`;
+  return `
+    <div style="display:flex; align-items:center; gap:10px; min-width:135px;">
+      <div style="flex:1; height:7px; background:var(--slate-200); border-radius:99px; overflow:hidden;">
+        <div style="width:${safePct}%; height:100%; background:${barColor}; border-radius:99px; transition:width 0.3s ease;"></div>
+      </div>
+      <span class="font-mono font-bold text-xs" style="min-width:44px; text-align:right; color:var(--slate-700);">${label}</span>
+    </div>
+  `;
+}
 
 export function renderDashboardView(container, navigateToTab) {
   const { programs, kegiatans, rabItems } = store.state;
@@ -26,6 +44,89 @@ export function renderDashboardView(container, navigateToTab) {
       pct
     };
   });
+
+  // ==========================================================================
+  // 1. REKAPITULASI BERDASARKAN SATUAN KERJA
+  // ==========================================================================
+  const satkerMap = new Map();
+  for (const s of store.getSatkerList()) {
+    satkerMap.set(s.nama, {
+      nama: s.nama,
+      kepengurusan: s.kepengurusan || store.getKepengurusanBySatker(s.nama),
+      jmlKegiatan: 0,
+      totalAnggaran: 0
+    });
+  }
+  for (const k of kegiatanStats) {
+    const key = k.satker || 'Lainnya';
+    if (!satkerMap.has(key)) {
+      satkerMap.set(key, {
+        nama: key,
+        kepengurusan: store.getKepengurusanBySatker(key),
+        jmlKegiatan: 0,
+        totalAnggaran: 0
+      });
+    }
+    const entry = satkerMap.get(key);
+    entry.jmlKegiatan += 1;
+    entry.totalAnggaran += k.anggaran;
+  }
+  const satkerRecapList = [...satkerMap.values()]
+    .map(item => ({
+      ...item,
+      pct: grandTotal > 0 ? (item.totalAnggaran / grandTotal) * 100 : 0
+    }))
+    .sort((a, b) => b.totalAnggaran - a.totalAnggaran || b.jmlKegiatan - a.jmlKegiatan);
+
+  // ==========================================================================
+  // 2. REKAPITULASI BERDASARKAN SUB SATUAN KERJA
+  // ==========================================================================
+  const subSatkerMap = new Map();
+  for (const s of store.getSatkerList()) {
+    for (const sub of (s.subSatkers || [])) {
+      subSatkerMap.set(sub, {
+        nama: sub,
+        satker: s.nama,
+        jmlKegiatan: 0,
+        totalAnggaran: 0
+      });
+    }
+  }
+  for (const k of kegiatanStats) {
+    const subKey = k.subSatker || 'Lainnya';
+    if (!subSatkerMap.has(subKey)) {
+      subSatkerMap.set(subKey, {
+        nama: subKey,
+        satker: k.satker || '-',
+        jmlKegiatan: 0,
+        totalAnggaran: 0
+      });
+    }
+    const entry = subSatkerMap.get(subKey);
+    entry.jmlKegiatan += 1;
+    entry.totalAnggaran += k.anggaran;
+  }
+  const allSubSatkerRecap = [...subSatkerMap.values()]
+    .map(item => ({
+      ...item,
+      pct: grandTotal > 0 ? (item.totalAnggaran / grandTotal) * 100 : 0
+    }))
+    .sort((a, b) => b.totalAnggaran - a.totalAnggaran || b.jmlKegiatan - a.jmlKegiatan);
+
+  // Tampilkan Sub Satker yang memiliki kegiatan terlebih dahulu; jika belum ada kegiatan sama sekali, tampilkan semua
+  const activeSubSatkerRecap = allSubSatkerRecap.filter(s => s.jmlKegiatan > 0 || s.totalAnggaran > 0);
+  const subSatkerRecapList = activeSubSatkerRecap.length > 0 ? activeSubSatkerRecap : allSubSatkerRecap;
+
+  // ==========================================================================
+  // 3. 10 KEGIATAN DENGAN ANGGARAN TERBESAR
+  // ==========================================================================
+  const top10Kegiatan = [...kegiatanStats]
+    .sort((a, b) => b.anggaran - a.anggaran || b.tanggalList.length - a.tanggalList.length)
+    .slice(0, 10)
+    .map(k => ({
+      ...k,
+      pctExact: grandTotal > 0 ? (k.anggaran / grandTotal) * 100 : 0
+    }));
 
   container.innerHTML = `
     <!-- 3 SHAPE KPI BANNER CARDS -->
@@ -100,12 +201,163 @@ export function renderDashboardView(container, navigateToTab) {
       </div>
     </div>
 
-    <!-- REKAPITULASI ANGGARAN PER KEGIATAN -->
+    <!-- GRID 2 TABEL REKAPITULASI: SATUAN KERJA & SUB SATUAN KERJA -->
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap:20px; margin-bottom:20px;">
+      <!-- 1. REKAPITULASI BERDASARKAN SATUAN KERJA -->
+      <div class="surface-card" style="margin-bottom:0;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">1. Rekapitulasi Berdasarkan Satuan Kerja</h3>
+            <p class="card-subtitle">Distribusi jumlah kegiatan dan proporsi anggaran per Satuan Kerja</p>
+          </div>
+          <span class="badge badge-indigo">${satkerRecapList.length} Satuan Kerja</span>
+        </div>
+        <div class="table-responsive" style="max-height:440px; overflow-y:auto;">
+          <table class="data-table">
+            <thead style="position:sticky; top:0; z-index:3;">
+              <tr>
+                <th>Nama</th>
+                <th style="width:110px;" class="text-center">Jml Kegiatan</th>
+                <th style="width:155px;" class="text-right">Total Anggaran</th>
+                <th style="width:170px;">% dari Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${satkerRecapList.map(row => `
+                <tr>
+                  <td>
+                    <div class="font-bold" style="color:var(--slate-900);">${escapeHtml(row.nama)}</div>
+                    ${row.kepengurusan ? `<span class="badge ${row.kepengurusan === 'Putra' ? 'badge-indigo' : 'badge-emerald'}" style="margin-top:3px; font-size:10px;">${escapeHtml(row.kepengurusan)}</span>` : ''}
+                  </td>
+                  <td class="text-center font-mono font-bold">${formatNumber(row.jmlKegiatan)}</td>
+                  <td class="text-right font-mono font-bold" style="color:${row.totalAnggaran > 0 ? 'var(--primary-700)' : 'var(--slate-400)'};">
+                    ${formatRupiah(row.totalAnggaran)}
+                  </td>
+                  <td>
+                    ${renderPctWithProgressBar(row.pct, 'var(--primary-600)')}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+            <tfoot>
+              <tr style="background:var(--slate-100); font-weight:800;">
+                <td>TOTAL</td>
+                <td class="text-center font-mono">${formatNumber(kegiatans.length)}</td>
+                <td class="text-right font-mono" style="color:var(--primary-800);">${formatRupiah(grandTotal)}</td>
+                <td>${renderPctWithProgressBar(grandTotal > 0 ? 100 : 0, 'var(--primary-700)')}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- 2. REKAPITULASI BERDASARKAN SUB SATUAN KERJA -->
+      <div class="surface-card" style="margin-bottom:0;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">2. Rekapitulasi Berdasarkan Sub Satuan Kerja</h3>
+            <p class="card-subtitle">Distribusi jumlah kegiatan dan proporsi anggaran per Sub Satuan Kerja</p>
+          </div>
+          <span class="badge badge-emerald">${subSatkerRecapList.length} Sub Satker</span>
+        </div>
+        <div class="table-responsive" style="max-height:440px; overflow-y:auto;">
+          <table class="data-table">
+            <thead style="position:sticky; top:0; z-index:3;">
+              <tr>
+                <th>Nama</th>
+                <th style="width:110px;" class="text-center">Jml Kegiatan</th>
+                <th style="width:155px;" class="text-right">Total Anggaran</th>
+                <th style="width:170px;">% dari Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${subSatkerRecapList.map(row => `
+                <tr>
+                  <td>
+                    <div class="font-bold" style="color:var(--slate-900);">${escapeHtml(row.nama)}</div>
+                    <div class="text-xs text-muted" style="margin-top:2px;">${escapeHtml(row.satker)}</div>
+                  </td>
+                  <td class="text-center font-mono font-bold">${formatNumber(row.jmlKegiatan)}</td>
+                  <td class="text-right font-mono font-bold" style="color:${row.totalAnggaran > 0 ? 'var(--primary-700)' : 'var(--slate-400)'};">
+                    ${formatRupiah(row.totalAnggaran)}
+                  </td>
+                  <td>
+                    ${renderPctWithProgressBar(row.pct, '#059669')}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+            <tfoot>
+              <tr style="background:var(--slate-100); font-weight:800;">
+                <td>TOTAL</td>
+                <td class="text-center font-mono">${formatNumber(kegiatans.length)}</td>
+                <td class="text-right font-mono" style="color:var(--primary-800);">${formatRupiah(grandTotal)}</td>
+                <td>${renderPctWithProgressBar(grandTotal > 0 ? 100 : 0, '#059669')}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. 10 KEGIATAN DENGAN ANGGARAN TERBESAR -->
+    <div class="surface-card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">3. 10 Kegiatan dengan Anggaran Terbesar</h3>
+          <p class="card-subtitle">Peringkat 10 kegiatan dengan alokasi anggaran tertinggi terhadap total anggaran keseluruhan</p>
+        </div>
+        <span class="badge badge-amber">Top ${top10Kegiatan.length} Kegiatan</span>
+      </div>
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:52px;" class="text-center">#</th>
+              <th>Kegiatan</th>
+              <th style="width:185px;">Satuan Kerja</th>
+              <th style="width:230px;">Sub Satuan Kerja</th>
+              <th style="width:165px;" class="text-right">Anggaran</th>
+              <th style="width:190px;">% dari Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${top10Kegiatan.length === 0 ? `
+              <tr>
+                <td colspan="6" class="text-center" style="padding:28px; color:var(--text-muted);">
+                  Belum ada data kegiatan terdaftar.
+                </td>
+              </tr>
+            ` : top10Kegiatan.map((k, idx) => `
+              <tr>
+                <td class="text-center font-mono font-bold">
+                  <span class="badge ${idx < 3 ? 'badge-amber' : 'badge-slate'}">${idx + 1}</span>
+                </td>
+                <td>
+                  <div class="font-bold" style="color:var(--slate-900);">${escapeHtml(k.nama)}</div>
+                  <div class="text-xs text-muted" style="margin-top:2px;">${k.tanggalList.length} Waktu Pelaksanaan &bull; ${k.itemCount} Item RAB</div>
+                </td>
+                <td>${escapeHtml(k.satker)}</td>
+                <td>${escapeHtml(k.subSatker)}</td>
+                <td class="text-right font-mono font-bold" style="color:${k.anggaran > 0 ? 'var(--primary-700)' : 'var(--slate-400)'};">
+                  ${formatRupiah(k.anggaran)}
+                </td>
+                <td>
+                  ${renderPctWithProgressBar(k.pctExact, '#d97706')}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- REKAPITULASI ANGGARAN SELURUH KEGIATAN & JADWAL -->
     <div class="surface-card">
       <div class="card-header">
         <div>
           <h3 class="card-title">Rekapitulasi Anggaran Kegiatan &amp; Jadwal Pelaksanaan</h3>
-          <p class="card-subtitle">Perbandingan alokasi anggaran dan frekuensi pelaksanaan masing-masing kegiatan</p>
+          <p class="card-subtitle">Perbandingan alokasi anggaran dan frekuensi pelaksanaan seluruh kegiatan</p>
         </div>
       </div>
       <div class="table-responsive">
