@@ -1,0 +1,297 @@
+/**
+ * Main Application Entry Point & Modular Router
+ * Mengkoordinasikan autentikasi Login (Admin & Reader), navigasi antar fitur
+ * (Dashboard, DPPK, RAB, Kalender Kerja, Master Data, Users, Pengaturan Sheet)
+ * serta status sinkronisasi real-time di Topbar dan Sidebar.
+ */
+
+import { store } from './state/store.js?v=202705';
+import { renderDashboardView } from './features/dashboardView.js?v=202705';
+import { renderDppkView } from './features/dppkView.js?v=202705';
+import { renderRabView } from './features/rabView.js?v=202705';
+import { renderKalenderView } from './features/kalenderView.js?v=202705';
+import { renderMasterDataView } from './features/masterDataView.js?v=202705';
+import { renderUsersView } from './features/usersView.js?v=202705';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202705';
+import { renderLoginPage } from './features/loginView.js?v=202705';
+import { pullFromGoogleSheets, pushToGoogleSheets } from './services/googleSheetsService.js?v=202705';
+import { showToast } from './components/toast.js?v=202705';
+
+const TAB_META = {
+  dashboard: {
+    title: 'Dashboard Ringkasan Perencanaan & Anggaran',
+    subtitle: 'Rekapitulasi otomatis DPPK (Program & Kegiatan) beserta Rencana Anggaran Belanja (RAB)'
+  },
+  dppk: {
+    title: 'Data DPPK — Dokumen Perencanaan Program & Kegiatan',
+    subtitle: 'Pilih Satker & Sub Satker, kelola Program, Kegiatan, Indikator, Sasaran, dan Multi-Tanggal Pelaksanaan'
+  },
+  rab: {
+    title: 'RAB & Rincian Bulanan — Rencana Anggaran Belanja',
+    subtitle: 'Rincian item belanja per Kegiatan dengan 3 tampilan (Tabel Spreadsheet, Rincian Per Tanggal, & Detail Per Waktu)'
+  },
+  kalender: {
+    title: 'Kalender Kerja — Jadwal Pelaksanaan Program & Kegiatan',
+    subtitle: 'Visualisasi kalender bulanan & tahunan lengkap dengan penanggalan Hijriyah dan rincian jadwal kegiatan'
+  },
+  master: {
+    title: 'Master Data Satuan Kerja & Katalog Belanja',
+    subtitle: 'Kelola daftar referensi Satuan Kerja, Sub Satuan Kerja, dan 3.412+ standar harga Katalog'
+  },
+  users: {
+    title: 'Manajemen Users — Akun Admin & Reader',
+    subtitle: 'Kelola daftar pengguna aplikasi (Nama Lengkap, Username, Password, serta Kategori Admin & Reader)'
+  },
+  sync: {
+    title: 'Pengaturan & Koneksi Database Google Sheets',
+    subtitle: 'Sinkronisasi dua arah (Tarik & Simpan) antara website dan Google Spreadsheet'
+  }
+};
+
+let currentTab = 'dashboard';
+let currentTabOptions = {};
+
+function closeMobileSidebar() {
+  document.getElementById('app-sidebar')?.classList.remove('open');
+  document.getElementById('sidebar-backdrop')?.classList.remove('show');
+}
+
+export function navigateToTab(tabName, options = {}) {
+  if (!TAB_META[tabName]) tabName = 'dashboard';
+  if (tabName === 'users' && store.isLoggedIn() && !store.isAdmin()) {
+    tabName = 'dashboard';
+  }
+  currentTab = tabName;
+  currentTabOptions = options;
+
+  // Update active button di sidebar & mobile bottom bar
+  document.querySelectorAll('.nav-item[data-tab], .mobile-nav-item[data-tab]').forEach(btn => {
+    const isMatch = btn.getAttribute('data-tab') === tabName;
+    btn.classList.toggle('active', isMatch);
+  });
+
+  // Tutup sidebar mobile jika terbuka
+  closeMobileSidebar();
+
+  // Update judul topbar
+  const meta = TAB_META[tabName];
+  const titleEl = document.getElementById('topbar-title');
+  const subtitleEl = document.getElementById('topbar-subtitle');
+  if (titleEl) titleEl.textContent = meta.title;
+  if (subtitleEl) subtitleEl.textContent = meta.subtitle;
+
+  renderActiveTab();
+}
+
+function renderActiveTab() {
+  const container = document.getElementById('app-view-container');
+  if (!container) return;
+
+  updateShellBadgesAndSyncStatus();
+
+  if (!store.isLoggedIn()) {
+    renderLoginPage(() => {
+      if (currentTab === 'users' && !store.isAdmin()) {
+        currentTab = 'dashboard';
+      }
+      updateShellBadgesAndSyncStatus();
+      navigateToTab(currentTab);
+    });
+    return;
+  }
+
+  if (currentTab === 'users' && !store.isAdmin()) {
+    navigateToTab('dashboard');
+    return;
+  }
+
+  try {
+    switch (currentTab) {
+      case 'dashboard':
+        renderDashboardView(container, navigateToTab);
+        break;
+      case 'dppk':
+        renderDppkView(container, navigateToTab);
+        break;
+      case 'rab':
+        renderRabView(container, currentTabOptions);
+        break;
+      case 'kalender':
+        renderKalenderView(container, navigateToTab);
+        break;
+      case 'master':
+        renderMasterDataView(container);
+        break;
+      case 'users':
+        renderUsersView(container);
+        break;
+      case 'sync':
+        renderSyncSettingsView(container);
+        break;
+      default:
+        renderDashboardView(container, navigateToTab);
+    }
+  } catch (err) {
+    console.error('Gagal me-render menu:', currentTab, err);
+    container.innerHTML = `
+      <div class="surface-card">
+        <div class="card-body">
+          <h3 class="card-title" style="color:var(--rose-600);">Terjadi Kesalahan Saat Memuat Menu</h3>
+          <p class="text-muted" style="margin-top:6px;">${err.message || err}</p>
+        </div>
+      </div>
+    `;
+  }
+}
+
+function updateShellBadgesAndSyncStatus() {
+  const dppkBadge = document.getElementById('nav-badge-dppk');
+  const rabBadge = document.getElementById('nav-badge-rab');
+  const usersBadge = document.getElementById('nav-badge-users');
+  if (dppkBadge) dppkBadge.textContent = store.state.kegiatans.length;
+  if (rabBadge) rabBadge.textContent = store.state.rabItems.length;
+  if (usersBadge) usersBadge.textContent = store.getUsers().length;
+
+  // Update info user login & role class (admin vs reader)
+  const user = store.currentUser;
+  const isReader = Boolean(user && user.role !== 'admin');
+  document.body.classList.toggle('role-reader', isReader);
+
+  const userNameEl = document.getElementById('topbar-user-name');
+  const userRoleEl = document.getElementById('topbar-user-role');
+  if (userNameEl) userNameEl.textContent = user ? user.namaLengkap : 'Tamu';
+  if (userRoleEl) {
+    userRoleEl.textContent = user ? user.role.toUpperCase() : '-';
+    userRoleEl.classList.toggle('is-reader', isReader);
+  }
+
+  const pill = document.getElementById('sync-status-pill');
+  const text = document.getElementById('sync-status-text');
+  if (!pill || !text) return;
+
+  const status = store.settings.lastSyncStatus;
+  pill.className = `sync-pill status-${status}`;
+
+  if (status === 'synced') {
+    text.textContent = 'Tersinkron dengan Google Sheet';
+  } else if (status === 'syncing') {
+    text.textContent = 'Menyinkronkan...';
+  } else if (status === 'unsynced') {
+    text.textContent = 'Ada Perubahan Belum Disimpan';
+  } else if (status === 'error') {
+    text.textContent = 'Gagal Sinkron (Cek Koneksi)';
+  } else {
+    text.textContent = store.settings.gasWebAppUrl ? 'Terhubung ke Apps Script' : 'Mode Lokal & Sheet';
+  }
+}
+
+function initApp() {
+  // Sidebar & Mobile Bottom Bar navigation clicks
+  document.querySelectorAll('.nav-item[data-tab], .mobile-nav-item[data-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-tab');
+      if (target === 'rab') {
+        navigateToTab('rab', { mode: 'spreadsheet', filterKegiatanId: '' });
+      } else {
+        navigateToTab(target);
+      }
+    });
+  });
+
+  // Desktop sidebar collapse toggle (<)
+  document.getElementById('sidebar-collapse-toggle')?.addEventListener('click', () => {
+    document.getElementById('app-shell')?.classList.toggle('sidebar-collapsed');
+  });
+
+  // Mobile sidebar toggle & backdrop click
+  document.getElementById('mobile-menu-toggle')?.addEventListener('click', () => {
+    const sidebar = document.getElementById('app-sidebar');
+    const backdrop = document.getElementById('sidebar-backdrop');
+    const isOpen = sidebar?.classList.toggle('open');
+    backdrop?.classList.toggle('show', Boolean(isOpen));
+  });
+
+  document.getElementById('sidebar-backdrop')?.addEventListener('click', () => {
+    closeMobileSidebar();
+  });
+
+  // Mode Gelap / Terang Toggle
+  document.getElementById('btn-toggle-darkmode')?.addEventListener('click', () => {
+    const isDark = document.body.classList.toggle('dark-mode');
+    const label = document.getElementById('darkmode-label');
+    if (label) label.textContent = isDark ? 'Mode Terang' : 'Mode Gelap';
+  });
+
+  // Tombol Logout (Keluar)
+  document.getElementById('btn-logout-user')?.addEventListener('click', () => {
+    store.logout();
+    showToast('Anda telah keluar dari sesi aplikasi.', 'info');
+    renderLoginPage(() => {
+      updateShellBadgesAndSyncStatus();
+      renderActiveTab();
+    });
+  });
+
+  // Klik chip user di topbar membuka menu Users (khusus Admin)
+  document.getElementById('topbar-user-chip')?.addEventListener('click', () => {
+    if (store.isAdmin()) {
+      navigateToTab('users');
+    }
+  });
+
+  // Tombol Tarik dari Google Sheet di Topbar
+  document.getElementById('btn-pull-sheet')?.addEventListener('click', async () => {
+    try {
+      showToast('Menarik data terbaru dari Google Spreadsheet...', 'info', 2200);
+      const res = await pullFromGoogleSheets();
+      showToast(res.message, 'success');
+      renderActiveTab();
+    } catch (err) {
+      showToast(err.message, 'error', 5000);
+    }
+  });
+
+  // Tombol Simpan ke Google Sheet di Topbar
+  document.getElementById('btn-push-sheet')?.addEventListener('click', async () => {
+    if (!store.isAdmin()) {
+      showToast('Hanya akun kategori Admin yang dapat menyimpan perubahan ke Google Sheet.', 'error');
+      return;
+    }
+    if (!store.settings.gasWebAppUrl) {
+      showToast('Pasang URL Web App Google Apps Script terlebih dahulu di menu "Pengaturan".', 'info', 4500);
+      navigateToTab('sync');
+      return;
+    }
+    try {
+      showToast('Menyimpan perubahan ke Google Spreadsheet...', 'info', 2200);
+      const res = await pushToGoogleSheets();
+      showToast(res.message || 'Berhasil disimpan ke Google Spreadsheet!', 'success');
+      updateShellBadgesAndSyncStatus();
+    } catch (err) {
+      showToast(err.message, 'error', 5000);
+    }
+  });
+
+  // Subscribe ke perubahan store untuk memperbarui badge & indikator status
+  store.subscribe(() => {
+    updateShellBadgesAndSyncStatus();
+  });
+
+  // Render halaman pertama (atau tampilkan halaman Login jika belum masuk)
+  navigateToTab('dashboard');
+
+  // Auto-pull dari Google Apps Script saat pertama kali dibuka jika URL sudah terpasang
+  if (store.settings.gasWebAppUrl) {
+    pullFromGoogleSheets()
+      .then(() => {
+        renderActiveTab();
+      })
+      .catch(() => {});
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}

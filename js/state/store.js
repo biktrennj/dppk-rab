@@ -1,0 +1,789 @@
+/**
+ * Central State Management (Store) untuk DPPK & RAB
+ * Mengelola relasi otomatis:
+ * Satuan Kerja -> Sub Satuan Kerja -> Program -> Kegiatan (+Multi Tanggal) -> RAB
+ *
+ * Setiap item RAB memiliki `dateAllocations`:
+ *   Array [{ date: '2027-01-27', enabled: true, qty: 10 }, ...]
+ * sehingga:
+ *   - Di Website: Tampil Rekap Setahun (QTY SETAHUN = Sum(qty), TOTAL SETAHUN = Sum(qty) * hargaSatuan)
+ *     sekaligus Detail Per Waktu Pelaksanaan (Kartu per Tanggal Pelaksanaan).
+ *   - Di Google Sheet (Opsi A): Setiap tanggal pelaksanaan yang dicentang (enabled && qty > 0)
+ *     ditulis sebagai 1 baris rinci di sheet RAB dengan Tanggal Pelaksanaan spesifik,
+ *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
+ */
+
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202705';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202705';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202705';
+
+class Store {
+  constructor() {
+    this.listeners = [];
+    this.state = this.loadState();
+    this.settings = this.loadSettings();
+    this.currentUser = this.loadAuthSession();
+  }
+
+  loadState() {
+    try {
+      const saved = localStorage.getItem(APP_CONFIG.storageKeys.state);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && Array.isArray(parsed.programs) && Array.isArray(parsed.kegiatans)) {
+          parsed.master = parsed.master || {};
+          parsed.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
+          if (!Array.isArray(parsed.master.users) || parsed.master.users.length === 0) {
+            parsed.master.users = JSON.parse(JSON.stringify(DEFAULT_USERS_LIST));
+          }
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.warn('Gagal memuat state dari localStorage, menggunakan seed data:', e);
+    }
+    return JSON.parse(JSON.stringify(INITIAL_SEED_DATA));
+  }
+
+  loadAuthSession() {
+    try {
+      const raw = localStorage.getItem(APP_CONFIG.storageKeys.authSession);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.username) {
+          // Pastikan user masih ada di daftar users
+          const users = this.getUsers();
+          const matched = users.find(u => u.username.toLowerCase() === String(parsed.username).toLowerCase());
+          if (matched) {
+            return {
+              id: matched.id,
+              namaLengkap: matched.namaLengkap,
+              username: matched.username,
+              role: matched.role
+            };
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  saveAuthSession(userObj) {
+    try {
+      if (userObj) {
+        const sessionUser = {
+          id: userObj.id,
+          namaLengkap: userObj.namaLengkap,
+          username: userObj.username,
+          role: userObj.role
+        };
+        this.currentUser = sessionUser;
+        localStorage.setItem(APP_CONFIG.storageKeys.authSession, JSON.stringify(sessionUser));
+      } else {
+        this.currentUser = null;
+        localStorage.removeItem(APP_CONFIG.storageKeys.authSession);
+      }
+    } catch (e) {}
+    this.notify();
+  }
+
+  isLoggedIn() {
+    return Boolean(this.currentUser && this.currentUser.username);
+  }
+
+  isAdmin() {
+    return Boolean(this.currentUser && this.currentUser.role === 'admin');
+  }
+
+  login(username, password) {
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+    const users = this.getUsers();
+    const found = users.find(
+      u => String(u.username || '').trim().toLowerCase() === cleanUser && String(u.password || '') === cleanPass
+    );
+    if (!found) {
+      return { ok: false, message: 'Username atau password tidak sesuai!' };
+    }
+    this.saveAuthSession(found);
+    return { ok: true, user: this.currentUser };
+  }
+
+  logout() {
+    this.saveAuthSession(null);
+  }
+
+  loadSettings() {
+    const defaultSettings = {
+      spreadsheetId: APP_CONFIG.defaultSpreadsheetId,
+      spreadsheetUrl: APP_CONFIG.defaultSpreadsheetUrl,
+      gasWebAppUrl: APP_CONFIG.defaultGasWebAppUrl || '',
+      autoSync: false,
+      lastSyncAt: null,
+      lastSyncStatus: 'local'
+    };
+    try {
+      const saved = localStorage.getItem(APP_CONFIG.storageKeys.settings);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (!parsed.gasWebAppUrl && APP_CONFIG.defaultGasWebAppUrl) {
+          parsed.gasWebAppUrl = APP_CONFIG.defaultGasWebAppUrl;
+        }
+        return { ...defaultSettings, ...parsed };
+      }
+    } catch (e) {}
+    return defaultSettings;
+  }
+
+  saveState(markUnsynced = true) {
+    try {
+      localStorage.setItem(APP_CONFIG.storageKeys.state, JSON.stringify(this.state));
+      if (markUnsynced && this.settings.gasWebAppUrl) {
+        this.settings.lastSyncStatus = 'unsynced';
+        this.saveSettings(false);
+      }
+    } catch (e) {
+      console.error('Gagal menyimpan state:', e);
+    }
+    this.notify();
+  }
+
+  saveSettings(notifyListeners = true) {
+    try {
+      localStorage.setItem(APP_CONFIG.storageKeys.settings, JSON.stringify(this.settings));
+    } catch (e) {}
+    if (notifyListeners) this.notify();
+  }
+
+  subscribe(listener) {
+    this.listeners.push(listener);
+    return () => {
+      this.listeners = this.listeners.filter(l => l !== listener);
+    };
+  }
+
+  notify() {
+    for (const listener of this.listeners) {
+      listener(this.state, this.settings);
+    }
+  }
+
+  resetToSeedData() {
+    this.state = JSON.parse(JSON.stringify(INITIAL_SEED_DATA));
+    this.saveState();
+  }
+
+  replaceStateFromCloud(newState) {
+    newState.master = newState.master || {};
+    newState.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
+    if (!Array.isArray(newState.master.users) || newState.master.users.length === 0) {
+      newState.master.users = this.getUsers();
+    }
+    this.state = newState;
+    this.settings.lastSyncAt = new Date().toISOString();
+    this.settings.lastSyncStatus = 'synced';
+    this.saveSettings(false);
+    this.saveState(false);
+  }
+
+  // ============================================================================
+  // MANAJEMEN USERS (ADMIN & READER)
+  // ============================================================================
+
+  getUsers() {
+    this.state.master = this.state.master || {};
+    if (!Array.isArray(this.state.master.users) || this.state.master.users.length === 0) {
+      this.state.master.users = JSON.parse(JSON.stringify(DEFAULT_USERS_LIST));
+    }
+    return this.state.master.users;
+  }
+
+  addUser({ namaLengkap, username, password, role }) {
+    const users = this.getUsers();
+    const cleanUsername = String(username || '').trim();
+    if (!cleanUsername) throw new Error('Username wajib diisi');
+    if (users.some(u => u.username.toLowerCase() === cleanUsername.toLowerCase())) {
+      throw new Error(`Username "${cleanUsername}" sudah digunakan!`);
+    }
+    const newUser = {
+      id: generateId('usr'),
+      namaLengkap: String(namaLengkap || '').trim() || cleanUsername,
+      username: cleanUsername,
+      password: String(password || '').trim(),
+      role: role === 'admin' ? 'admin' : 'reader',
+      createdAt: new Date().toISOString().slice(0, 10)
+    };
+    users.push(newUser);
+    this.saveState();
+    return newUser;
+  }
+
+  updateUser(id, { namaLengkap, username, password, role }) {
+    const users = this.getUsers();
+    const idx = users.findIndex(u => u.id === id);
+    if (idx === -1) throw new Error('User tidak ditemukan');
+    const cleanUsername = String(username || users[idx].username).trim();
+    if (users.some(u => u.id !== id && u.username.toLowerCase() === cleanUsername.toLowerCase())) {
+      throw new Error(`Username "${cleanUsername}" sudah digunakan oleh user lain!`);
+    }
+    const nextRole = role === 'admin' ? 'admin' : 'reader';
+    // Cegah mengubah satu-satunya admin menjadi reader
+    if (users[idx].role === 'admin' && nextRole !== 'admin') {
+      const adminCount = users.filter(u => u.role === 'admin').length;
+      if (adminCount <= 1) {
+        throw new Error('Tidak dapat mengubah role: minimal harus ada 1 user kategori Admin!');
+      }
+    }
+    users[idx] = {
+      ...users[idx],
+      namaLengkap: String(namaLengkap || users[idx].namaLengkap).trim(),
+      username: cleanUsername,
+      password: password !== undefined && String(password).trim() !== '' ? String(password).trim() : users[idx].password,
+      role: nextRole
+    };
+    if (this.currentUser && this.currentUser.id === id) {
+      this.saveAuthSession(users[idx]);
+    }
+    this.saveState();
+    return users[idx];
+  }
+
+  deleteUser(id) {
+    const users = this.getUsers();
+    const target = users.find(u => u.id === id);
+    if (!target) return;
+    if (target.role === 'admin') {
+      const adminCount = users.filter(u => u.role === 'admin').length;
+      if (adminCount <= 1) {
+        throw new Error('Tidak dapat menghapus satu-satunya akun Admin!');
+      }
+    }
+    this.state.master.users = users.filter(u => u.id !== id);
+    this.saveState();
+  }
+
+  // ============================================================================
+  // GETTERS & KALKULASI OTOMATIS (REKAP SETAHUN & DETAIL PER WAKTU PELAKSANAAN)
+  // ============================================================================
+
+  getSatkerList(kepengurusan = '') {
+    const all = this.state.master.satkerList || [];
+    if (!kepengurusan) return all;
+    return all.filter(s => this.getKepengurusanBySatker(s.nama) === kepengurusan);
+  }
+
+  /**
+   * Menentukan Kepengurusan ("Putra" atau "Putri") berdasarkan nama Satuan Kerja:
+   * - Wilayah Syekh Jumadil Kubro (01) -> Putra
+   * - Wilayah Az-Zainiyah (02) & Wilayah Al-Hasyimiyah (03) -> Putri
+   * - Selain itu dilihat dari kata "Putra" atau "Putri" pada nama Satuan Kerja
+   */
+  getKepengurusanBySatker(satkerNama) {
+    if (!satkerNama) return '';
+    const found = (this.state.master.satkerList || []).find(s => s.nama === satkerNama);
+    if (found && found.kepengurusan) return found.kepengurusan;
+
+    const lower = String(satkerNama).toLowerCase();
+    if (lower.includes('jumadil kubro') || lower.includes('(01)') || lower.includes('putra')) {
+      return 'Putra';
+    }
+    if (lower.includes('zainiyah') || lower.includes('(02)') || lower.includes('hasyimiyah') || lower.includes('(03)') || lower.includes('putri')) {
+      return 'Putri';
+    }
+    return '';
+  }
+
+  getSubSatkerList(satkerNama, kepengurusan = '') {
+    const satkers = this.getSatkerList(kepengurusan);
+    if (!satkerNama) {
+      return satkers.flatMap(s => s.subSatkers);
+    }
+    const found = satkers.find(s => s.nama === satkerNama);
+    return found ? found.subSatkers : [];
+  }
+
+  getKatalogList() {
+    if (Array.isArray(this.state.master.katalogSheet) && this.state.master.katalogSheet.length > 0) {
+      return this.state.master.katalogSheet;
+    }
+    return KATALOG_SHEET_DATA;
+  }
+
+  setKatalogSheet(items) {
+    if (Array.isArray(items) && items.length > 0) {
+      this.state.master.katalogSheet = items;
+      this.saveState(false);
+    }
+  }
+
+  /**
+   * Menormalkan `dateAllocations` pada item RAB terhadap daftar tanggal kegiatan di DPPK
+   */
+  normalizeDateAllocations(item, kegiatan) {
+    const kegDates = kegiatan && Array.isArray(kegiatan.tanggalList) ? kegiatan.tanggalList : [];
+    const defaultQty = Number(item.kuantitasJml) || 1;
+
+    if (Array.isArray(item.dateAllocations) && item.dateAllocations.length > 0) {
+      // Sinkronkan dengan tanggal kegiatan saat ini
+      if (kegDates.length === 0) return item.dateAllocations;
+      const mapByDate = new Map(item.dateAllocations.map(a => [a.date, a]));
+      return kegDates.map(d => {
+        if (mapByDate.has(d)) {
+          const existing = mapByDate.get(d);
+          return {
+            date: d,
+            enabled: Boolean(existing.enabled),
+            qty: Number(existing.qty) || 0
+          };
+        }
+        return { date: d, enabled: false, qty: defaultQty };
+      });
+    }
+
+    // Fallback konversi dari format lama (selectedDates + kuantitasJml)
+    const selected = Array.isArray(item.selectedDates) ? item.selectedDates : kegDates;
+    if (kegDates.length > 0) {
+      return kegDates.map(d => ({
+        date: d,
+        enabled: selected.includes(d),
+        qty: defaultQty
+      }));
+    }
+
+    return [{ date: '2027-01-10', enabled: true, qty: defaultQty }];
+  }
+
+  /**
+   * Menghitung Rekap Setahun & Rincian per Tanggal untuk 1 Item Belanja RAB
+   */
+  computeRabItem(item) {
+    const keg = this.state.kegiatans.find(k => k.id === item.kegiatanId);
+    const prog = keg ? this.state.programs.find(p => p.id === keg.programId) : null;
+    const allocations = this.normalizeDateAllocations(item, keg);
+    const activeAllocations = allocations.filter(a => a.enabled && Number(a.qty) > 0);
+
+    const hargaSatuan = Number(item.hargaSatuan) || 0;
+    const qtySetahun = activeAllocations.reduce((sum, a) => sum + (Number(a.qty) || 0), 0);
+    const frekuensiAktif = activeAllocations.length;
+    const totalSetahun = qtySetahun * hargaSatuan;
+
+    // Cek apakah kuantitas sama di semua tanggal aktif
+    const uniqueQtys = [...new Set(activeAllocations.map(a => Number(a.qty)))];
+    const isUniformQty = uniqueQtys.length <= 1;
+    const displayQtyPerExec = isUniformQty ? (uniqueQtys[0] || 0) : qtySetahun;
+    const displayFrekuensi = isUniformQty ? frekuensiAktif : 1;
+
+    // Format daftar tanggal aktif menjadi satu kolom ("15 April 2027, 15 Agustus 2027, 15 Oktober 2027")
+    const activeDateStrings = activeAllocations.map(a => formatDateIndo(a.date, false));
+    const tanggalGabungan = activeDateStrings.join(', ');
+
+    return {
+      ...item,
+      jenisBelanja: item.jenisBelanja || 'Barang',
+      kuantitasKet: item.kuantitasKet || 'Orang',
+      frekuensiKet: item.frekuensiKet || 'Kali',
+      dateAllocations: allocations,
+      activeAllocations,
+      tanggalGabungan,
+      kuantitasJml: displayQtyPerExec,
+      frekuensiJml: displayFrekuensi,
+      frekuensiRealCount: frekuensiAktif,
+      qtySetahun,
+      volume: qtySetahun,
+      hargaSatuan,
+      totalSetahun,
+      jumlah: totalSetahun,
+      isUniformQty,
+      satker: keg ? keg.satker : '',
+      subSatker: keg ? keg.subSatker : '',
+      programId: prog ? prog.id : '',
+      programNama: prog ? prog.nama : '',
+      kegiatanNama: keg ? keg.nama : '',
+      kegiatanKode: keg ? keg.kode : ''
+    };
+  }
+
+  getRabItemsByKegiatan(kegiatanId) {
+    return this.state.rabItems
+      .filter(r => r.kegiatanId === kegiatanId)
+      .map(r => this.computeRabItem(r));
+  }
+
+  getAllComputedRabItems() {
+    return this.state.rabItems.map(r => this.computeRabItem(r));
+  }
+
+  /**
+   * Menghitung total Anggaran Setahun suatu Kegiatan dari seluruh item RAB-nya
+   */
+  getAnggaranKegiatan(kegiatanId) {
+    const items = this.getRabItemsByKegiatan(kegiatanId);
+    return items.reduce((sum, item) => sum + item.totalSetahun, 0);
+  }
+
+  /**
+   * Menghitung total Anggaran suatu Program dari seluruh Kegiatan di bawahnya
+   */
+  getAnggaranProgram(programId) {
+    const kegiatans = this.state.kegiatans.filter(k => k.programId === programId);
+    return kegiatans.reduce((sum, k) => sum + this.getAnggaranKegiatan(k.id), 0);
+  }
+
+  /**
+   * Menghitung Grand Total seluruh Anggaran di DPPK / RAB
+   */
+  getGrandTotalAnggaran() {
+    return this.state.rabItems.reduce((sum, r) => sum + this.computeRabItem(r).totalSetahun, 0);
+  }
+
+  // ============================================================================
+  // MUTATIONS: PROGRAM & KEGIATAN (DPPK)
+  // Program berdiri sebagai payung (Kode & Nama Program) yang bisa digunakan
+  // oleh berbagai Satuan Kerja & Sub Satuan Kerja.
+  // Satuan Kerja & Sub Satuan Kerja melekat pada masing-masing Kegiatan.
+  // ============================================================================
+
+  addProgram({ kode, nama }) {
+    const cleanKode = String(kode || (this.state.programs.length + 1)).trim();
+    const formattedNama = nama.startsWith(cleanKode) ? nama : `${cleanKode}. ${nama}`;
+    const newProg = {
+      id: generateId('prog'),
+      kode: cleanKode,
+      nama: formattedNama
+    };
+    this.state.programs.push(newProg);
+    this.saveState();
+    return newProg;
+  }
+
+  updateProgram(id, { kode, nama }) {
+    const idx = this.state.programs.findIndex(p => p.id === id);
+    if (idx === -1) return null;
+    const oldProg = this.state.programs[idx];
+    const cleanKode = String(kode || oldProg.kode).trim();
+    this.state.programs[idx] = {
+      ...oldProg,
+      kode: cleanKode,
+      nama: nama || oldProg.nama
+    };
+    this.saveState();
+    return this.state.programs[idx];
+  }
+
+  deleteProgram(id) {
+    const kegIds = this.state.kegiatans.filter(k => k.programId === id).map(k => k.id);
+    this.state.rabItems = this.state.rabItems.filter(r => !kegIds.includes(r.kegiatanId));
+    this.state.kegiatans = this.state.kegiatans.filter(k => k.programId !== id);
+    this.state.programs = this.state.programs.filter(p => p.id !== id);
+    this.saveState();
+  }
+
+  addKegiatan({ programId, satker, subSatker, kode, nama, indikator, sasaran, tanggalList }) {
+    const prog = this.state.programs.find(p => p.id === programId);
+    if (!prog) throw new Error('Program induk tidak ditemukan');
+
+    const siblingCount = this.state.kegiatans.filter(k => k.programId === programId).length;
+    const cleanKode = String(kode || `${prog.kode}.${siblingCount + 1}`).trim();
+    const formattedNama = nama.startsWith(cleanKode) ? nama : `${cleanKode}. ${nama}`;
+    const sortedDates = [...new Set(tanggalList || [])].sort();
+
+    const newKeg = {
+      id: generateId('keg'),
+      programId,
+      kode: cleanKode,
+      satker: satker || '',
+      subSatker: subSatker || '',
+      nama: formattedNama,
+      indikator: indikator || '',
+      sasaran: sasaran || '',
+      tanggalList: sortedDates
+    };
+    this.state.kegiatans.push(newKeg);
+    this.saveState();
+    return newKeg;
+  }
+
+  updateKegiatan(id, { programId, satker, subSatker, kode, nama, indikator, sasaran, tanggalList }) {
+    const idx = this.state.kegiatans.findIndex(k => k.id === id);
+    if (idx === -1) return null;
+    const oldKeg = this.state.kegiatans[idx];
+    const prog = this.state.programs.find(p => p.id === (programId || oldKeg.programId));
+    const sortedDates = Array.isArray(tanggalList) ? [...new Set(tanggalList)].sort() : oldKeg.tanggalList;
+
+    this.state.kegiatans[idx] = {
+      ...oldKeg,
+      programId: prog ? prog.id : oldKeg.programId,
+      satker: satker !== undefined ? satker : oldKeg.satker,
+      subSatker: subSatker !== undefined ? subSatker : oldKeg.subSatker,
+      kode: kode !== undefined ? String(kode).trim() : oldKeg.kode,
+      nama: nama !== undefined ? nama : oldKeg.nama,
+      indikator: indikator !== undefined ? indikator : oldKeg.indikator,
+      sasaran: sasaran !== undefined ? sasaran : oldKeg.sasaran,
+      tanggalList: sortedDates
+    };
+
+    // Sinkronkan dateAllocations pada item RAB kegiatan ini apabila ada tanggal yang ditambah/diubah
+    this.state.rabItems.forEach(rab => {
+      if (rab.kegiatanId === id) {
+        const oldAlloc = Array.isArray(rab.dateAllocations) ? rab.dateAllocations : [];
+        const defaultQty = oldAlloc.find(a => a.enabled)?.qty || Number(rab.kuantitasJml) || 1;
+        const oldMap = new Map(oldAlloc.map(a => [a.date, a]));
+        rab.dateAllocations = sortedDates.map(d => {
+          if (oldMap.has(d)) return oldMap.get(d);
+          return { date: d, enabled: true, qty: defaultQty };
+        });
+      }
+    });
+
+    this.saveState();
+    return this.state.kegiatans[idx];
+  }
+
+  deleteKegiatan(id) {
+    this.state.rabItems = this.state.rabItems.filter(r => r.kegiatanId !== id);
+    this.state.kegiatans = this.state.kegiatans.filter(k => k.id !== id);
+    this.saveState();
+  }
+
+  // ============================================================================
+  // MUTATIONS: ITEM RAB (DENGAN ALOKASI KUANTITAS PER TANGGAL PELAKSANAAN)
+  // ============================================================================
+
+  addRabItem(payload) {
+    const keg = this.state.kegiatans.find(k => k.id === payload.kegiatanId);
+    const kegDates = keg ? keg.tanggalList : [];
+    const defaultQty = Number(payload.kuantitasJml) || 1;
+
+    const dateAllocations = Array.isArray(payload.dateAllocations)
+      ? payload.dateAllocations.map(a => ({
+          date: a.date,
+          enabled: Boolean(a.enabled),
+          qty: Number(a.qty) || 0
+        }))
+      : kegDates.map(d => ({ date: d, enabled: true, qty: defaultQty }));
+
+    const newItem = {
+      id: generateId('rab'),
+      kegiatanId: payload.kegiatanId,
+      itemBelanja: payload.itemBelanja || '',
+      jenisBelanja: payload.jenisBelanja || 'Pembelian',
+      kuantitasKet: payload.kuantitasKet || 'Orang',
+      frekuensiKet: payload.frekuensiKet || 'Kali',
+      hargaSatuan: Number(payload.hargaSatuan) || 0,
+      dateAllocations
+    };
+    this.state.rabItems.push(newItem);
+    this.saveState();
+    return newItem;
+  }
+
+  updateRabItem(id, payload) {
+    const idx = this.state.rabItems.findIndex(r => r.id === id);
+    if (idx === -1) return null;
+    const oldItem = this.state.rabItems[idx];
+
+    const dateAllocations = Array.isArray(payload.dateAllocations)
+      ? payload.dateAllocations.map(a => ({
+          date: a.date,
+          enabled: Boolean(a.enabled),
+          qty: Number(a.qty) || 0
+        }))
+      : oldItem.dateAllocations;
+
+    this.state.rabItems[idx] = {
+      ...oldItem,
+      kegiatanId: payload.kegiatanId || oldItem.kegiatanId,
+      itemBelanja: payload.itemBelanja !== undefined ? payload.itemBelanja : oldItem.itemBelanja,
+      jenisBelanja: payload.jenisBelanja !== undefined ? payload.jenisBelanja : (oldItem.jenisBelanja || 'Pembelian'),
+      kuantitasKet: payload.kuantitasKet !== undefined ? payload.kuantitasKet : oldItem.kuantitasKet,
+      frekuensiKet: payload.frekuensiKet !== undefined ? payload.frekuensiKet : oldItem.frekuensiKet,
+      hargaSatuan: payload.hargaSatuan !== undefined ? Number(payload.hargaSatuan) : oldItem.hargaSatuan,
+      dateAllocations
+    };
+    this.saveState();
+    return this.state.rabItems[idx];
+  }
+
+  deleteRabItem(id) {
+    this.state.rabItems = this.state.rabItems.filter(r => r.id !== id);
+    this.saveState();
+  }
+
+  /**
+   * Mengubah atau menghapus kuantitas item RAB pada 1 tanggal pelaksanaan spesifik
+   * langsung dari kartu biru "Detail Per Waktu Pelaksanaan"
+   */
+  updateRabItemDateAllocation(rabId, targetDate, { enabled, qty }) {
+    const item = this.state.rabItems.find(r => r.id === rabId);
+    if (!item) return;
+    const keg = this.state.kegiatans.find(k => k.id === item.kegiatanId);
+    const allocations = this.normalizeDateAllocations(item, keg);
+    item.dateAllocations = allocations.map(a => {
+      if (a.date === targetDate) {
+        return {
+          date: a.date,
+          enabled: enabled !== undefined ? Boolean(enabled) : a.enabled,
+          qty: qty !== undefined ? Number(qty) : a.qty
+        };
+      }
+      return a;
+    });
+    this.saveState();
+  }
+
+  // ============================================================================
+  // MUTATIONS: KATALOG ITEM BELANJA
+  // ============================================================================
+
+  addKatalogItem({ nama, satuanDefault, hargaDefault }) {
+    const clean = String(nama || '').trim();
+    if (!clean) return;
+    const idx = this.state.master.katalogItemBelanja.findIndex(k => k.nama.toLowerCase() === clean.toLowerCase());
+    const item = {
+      nama: clean,
+      satuanDefault: satuanDefault || 'Orang',
+      hargaDefault: Number(hargaDefault) || 0
+    };
+    if (idx >= 0) {
+      this.state.master.katalogItemBelanja[idx] = item;
+    } else {
+      this.state.master.katalogItemBelanja.push(item);
+    }
+    this.saveState();
+  }
+
+  deleteKatalogItem(nama) {
+    this.state.master.katalogItemBelanja = this.state.master.katalogItemBelanja.filter(k => k.nama !== nama);
+    this.saveState();
+  }
+
+  // ============================================================================
+  // EXPORT KE FORMAT BARIS GOOGLE SHEETS (OPSI A: RINCI PER TANGGAL PELAKSANAAN)
+  // ============================================================================
+
+  buildSheetExportPayload() {
+    const dppkExportRows = [];
+    let progCounter = 1;
+
+    for (const prog of this.state.programs) {
+      const progAnggaran = this.getAnggaranProgram(prog.id);
+      // Baris Program di Sheet DPPK: Kolom B (SATUAN KERJA) & C (SUB SATUAN KERJA) dikosongkan persis seperti baris 2 Sheet DPPK asli Anda
+      dppkExportRows.push({
+        no: progCounter++,
+        satker: '',
+        subSatker: '',
+        program: prog.nama,
+        kegiatan: '',
+        indikator: '',
+        sasaran: '',
+        waktu: '',
+        anggaran: progAnggaran
+      });
+
+      const kegs = this.state.kegiatans.filter(k => k.programId === prog.id);
+      for (const keg of kegs) {
+        dppkExportRows.push({
+          no: '',
+          satker: keg.satker,
+          subSatker: keg.subSatker,
+          program: '',
+          kegiatan: keg.nama,
+          indikator: keg.indikator,
+          sasaran: keg.sasaran,
+          waktu: formatDateListForSheet(keg.tanggalList),
+          anggaran: this.getAnggaranKegiatan(keg.id)
+        });
+      }
+    }
+
+    // 1. BARIS RINGKAS PER ITEM BELANJA (Tampilan 1: Tanggal pelaksanaan jadi satu kolom: "15 April 2027, 15 Agustus 2027, 15 Oktober 2027")
+    const rabSummaryRows = [];
+    let summaryNo = 1;
+    for (const item of this.getAllComputedRabItems()) {
+      if (item.activeAllocations.length === 0) continue;
+      rabSummaryRows.push({
+        no: summaryNo++,
+        rabId: item.id,
+        kegiatanId: item.kegiatanId,
+        satker: item.satker,
+        subSatker: item.subSatker,
+        program: item.programNama,
+        kegiatan: item.kegiatanNama,
+        tanggal: item.tanggalGabungan,
+        itemBelanja: item.itemBelanja,
+        kuantitasJml: item.kuantitasJml,
+        kuantitasKet: item.kuantitasKet,
+        frekuensiJml: item.frekuensiJml,
+        frekuensiKet: item.frekuensiKet || 'Kali',
+        volume: item.volume,
+        hargaSatuan: item.hargaSatuan,
+        jumlah: item.jumlah,
+        isUniformQty: item.isUniformQty,
+        frekuensiRealCount: item.frekuensiRealCount
+      });
+    }
+
+    // 2. BARIS RINCI PER TANGGAL PELAKSANAAN (Tampilan 2: Setiap Tanggal Pelaksanaan jadi 1 baris tersendiri)
+    const rabPerDateRows = [];
+    let rabRowNo = 1;
+
+    for (const keg of this.state.kegiatans) {
+      const prog = this.state.programs.find(p => p.id === keg.programId);
+      const kegItems = this.getRabItemsByKegiatan(keg.id);
+      const kegDates = [...(keg.tanggalList || [])].sort();
+
+      for (const dateIso of kegDates) {
+        const tanggalFormatted = formatDateIndo(dateIso, false);
+        for (const item of kegItems) {
+          const alloc = item.dateAllocations.find(a => a.date === dateIso);
+          if (alloc && alloc.enabled && Number(alloc.qty) > 0) {
+            const qty = Number(alloc.qty);
+            const freq = 1;
+            const vol = qty * freq;
+            const jumlah = vol * item.hargaSatuan;
+
+            rabPerDateRows.push({
+              no: rabRowNo++,
+              rabId: item.id,
+              kegiatanId: keg.id,
+              dateIso: dateIso,
+              satker: keg.satker,
+              subSatker: keg.subSatker,
+              program: prog ? prog.nama : '',
+              kegiatan: keg.nama,
+              tanggal: tanggalFormatted,
+              itemBelanja: item.itemBelanja,
+              kuantitasJml: qty,
+              kuantitasKet: item.kuantitasKet,
+              frekuensiJml: freq,
+              frekuensiKet: item.frekuensiKet || 'Kali',
+              volume: vol,
+              hargaSatuan: item.hargaSatuan,
+              jumlah: jumlah
+            });
+          }
+        }
+      }
+    }
+
+    // Jangan simpan 3.412 item katalogSheet ke dalam JSON cell MASTER agar tidak melebihi batas karakter 50.000 per sel Google Sheet
+    const cleanStateForMaster = {
+      ...this.state,
+      master: {
+        ...this.state.master,
+        katalogSheet: undefined
+      }
+    };
+
+    return {
+      dppkExportRows,
+      rabSummaryRows,
+      rabPerDateRows,
+      // Default yang dikirim ke Sheet RAB Google Spreadsheet adalah format seperti screenshot Anda (Tanggal pelaksanaan jadi satu kolom)
+      rabExportRows: rabSummaryRows,
+      appState: cleanStateForMaster
+    };
+  }
+}
+
+export const store = new Store();

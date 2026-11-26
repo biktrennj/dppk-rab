@@ -1,0 +1,1449 @@
+/**
+ * Fitur 3: Modul RAB (Rencana Anggaran Belanja)
+ * Memiliki 3 Tampilan (3 Mode Tab) sesuai permintaan:
+ * 1. TAMPILAN 1 (DEFAULT): Tabel RAB Spreadsheet (Tanggal Pelaksanaan jadi satu kolom:
+ *    "15 April 2027, 15 Agustus 2027, 15 Oktober 2027" | Frekuensi = N Kali | Volume = Qty * Frek).
+ * 2. TAMPILAN 2: Tabel RAB Rincian Per Tanggal (Setiap tanggal pelaksanaan dirinci menjadi baris tersendiri).
+ * 3. TAMPILAN 3: Detail Per Waktu Pelaksanaan (Per Kegiatan: Tabel Rekap Setahun + Kartu Biru per Tanggal Pelaksanaan).
+ *
+ * Serta dilengkapi Popup Katalog Barang & Jasa (3.412+ item dari Sheet KATALOG) dengan Search, Checkbox, & Pagination!
+ */
+
+import { store } from '../state/store.js?v=202705';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202705';
+import { openModal } from '../components/modal.js?v=202705';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202705';
+import { showToast } from '../components/toast.js?v=202705';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202705';
+
+const BULAN_OPTIONS = [
+  { value: '01', label: 'Januari' },
+  { value: '02', label: 'Februari' },
+  { value: '03', label: 'Maret' },
+  { value: '04', label: 'April' },
+  { value: '05', label: 'Mei' },
+  { value: '06', label: 'Juni' },
+  { value: '07', label: 'Juli' },
+  { value: '08', label: 'Agustus' },
+  { value: '09', label: 'September' },
+  { value: '10', label: 'Oktober' },
+  { value: '11', label: 'November' },
+  { value: '12', label: 'Desember' }
+];
+
+let rabViewState = {
+  mode: 'default', // 'default' (1. Tabel RAB Spreadsheet) | 'per_tanggal' (2. Rincian Per Tanggal) | 'detail_waktu' (3. Detail Per Waktu / Kegiatan)
+  selectedKegiatanId: '',
+  filterSatker: '',
+  filterSubSatker: '',
+  filterKepengurusan: '', // '' | 'Putra' | 'Putri'
+  filterBulan: '',        // '' | '01'..'12'
+  filterAnggaran: '',     // '' | 'Beranggaran' | 'Non Anggaran'
+  filterKegiatanId: '',
+  search: ''
+};
+
+/**
+ * Mengecek apakah sebuah item RAB atau kegiatan pada baris RAB cocok dengan 6 filter utama
+ */
+function matchesRabRowFilter(row, isPerDateMode = false) {
+  // 1. Kepengurusan (Putra / Putri)
+  if (rabViewState.filterKepengurusan) {
+    const kep = store.getKepengurusanBySatker(row.satker);
+    if (kep !== rabViewState.filterKepengurusan) return false;
+  }
+
+  // 2. Satuan Kerja
+  if (rabViewState.filterSatker && row.satker !== rabViewState.filterSatker) return false;
+
+  // 3. Sub Satuan Kerja
+  if (rabViewState.filterSubSatker && row.subSatker !== rabViewState.filterSubSatker) return false;
+
+  // 4. Kegiatan Spesifik (jika dipilih dari sub-filter kegiatan)
+  if (rabViewState.filterKegiatanId && row.kegiatanId !== rabViewState.filterKegiatanId) return false;
+
+  // 5. Bulan Pelaksanaan
+  if (rabViewState.filterBulan) {
+    if (isPerDateMode && row.dateIso) {
+      const parts = String(row.dateIso).split('-');
+      if (parts.length < 2 || parts[1] !== rabViewState.filterBulan) return false;
+    } else {
+      const rabItem = store.state.rabItems.find(it => it.id === row.rabId);
+      const computed = rabItem ? store.computeRabItem(rabItem) : null;
+      const activeDates = computed ? computed.activeAllocations.map(a => a.date) : [];
+      const hasMonth = activeDates.some(d => {
+        const parts = String(d).split('-');
+        return parts.length >= 2 && parts[1] === rabViewState.filterBulan;
+      });
+      if (!hasMonth) return false;
+    }
+  }
+
+  // 6. Status Anggaran (Beranggaran / Non Anggaran)
+  const rowJumlah = Number(row.jumlah) || 0;
+  if (rabViewState.filterAnggaran === 'Beranggaran' && rowJumlah <= 0) return false;
+  if (rabViewState.filterAnggaran === 'Non Anggaran' && rowJumlah > 0) return false;
+
+  // 7. Pencarian Teks
+  if (rabViewState.search) {
+    const q = rabViewState.search.trim().toLowerCase();
+    const match =
+      (row.itemBelanja || '').toLowerCase().includes(q) ||
+      (row.kegiatan || '').toLowerCase().includes(q) ||
+      (row.program || '').toLowerCase().includes(q) ||
+      (row.satker || '').toLowerCase().includes(q) ||
+      (row.subSatker || '').toLowerCase().includes(q) ||
+      (row.tanggal || '').toLowerCase().includes(q);
+    if (!match) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Menghitung metrik 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran)
+ * berdasarkan filter yang sedang aktif di menu RAB
+ */
+function computeRabShapeMetrics(filteredRows) {
+  // Jika filter adalah Non Anggaran, kita juga menghitung kegiatan di DPPK yang belum punya RAB (0 rupiah)
+  if (rabViewState.filterAnggaran === 'Non Anggaran') {
+    const nonBudgetKegs = store.state.kegiatans.filter(k => {
+      if (rabViewState.filterKepengurusan && store.getKepengurusanBySatker(k.satker) !== rabViewState.filterKepengurusan) return false;
+      if (rabViewState.filterSatker && k.satker !== rabViewState.filterSatker) return false;
+      if (rabViewState.filterSubSatker && k.subSatker !== rabViewState.filterSubSatker) return false;
+      if (rabViewState.filterKegiatanId && k.id !== rabViewState.filterKegiatanId) return false;
+      if (rabViewState.filterBulan) {
+        const hasMonth = (k.tanggalList || []).some(d => String(d).split('-')[1] === rabViewState.filterBulan);
+        if (!hasMonth) return false;
+      }
+      if (rabViewState.search) {
+        const q = rabViewState.search.trim().toLowerCase();
+        const prog = store.state.programs.find(p => p.id === k.programId);
+        const match =
+          (k.nama || '').toLowerCase().includes(q) ||
+          (prog?.nama || '').toLowerCase().includes(q) ||
+          (k.satker || '').toLowerCase().includes(q) ||
+          (k.subSatker || '').toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return store.getAnggaranKegiatan(k.id) <= 0;
+    });
+    const uniqueProgs = new Set(nonBudgetKegs.map(k => k.programId).filter(Boolean));
+    return {
+      totalProgram: uniqueProgs.size,
+      totalKegiatan: nonBudgetKegs.length,
+      totalAnggaran: 0
+    };
+  }
+
+  // Untuk Semua Anggaran atau Beranggaran
+  if (!rabViewState.filterAnggaran && !rabViewState.search) {
+    // Hitung total program & kegiatan di DPPK yang cocok dengan filter Satker/SubSatker/Kepengurusan/Bulan
+    const matchedKegs = store.state.kegiatans.filter(k => {
+      if (rabViewState.filterKepengurusan && store.getKepengurusanBySatker(k.satker) !== rabViewState.filterKepengurusan) return false;
+      if (rabViewState.filterSatker && k.satker !== rabViewState.filterSatker) return false;
+      if (rabViewState.filterSubSatker && k.subSatker !== rabViewState.filterSubSatker) return false;
+      if (rabViewState.filterKegiatanId && k.id !== rabViewState.filterKegiatanId) return false;
+      if (rabViewState.filterBulan) {
+        const hasMonth = (k.tanggalList || []).some(d => String(d).split('-')[1] === rabViewState.filterBulan);
+        if (!hasMonth) return false;
+      }
+      return true;
+    });
+    const uniqueProgs = new Set(matchedKegs.map(k => k.programId).filter(Boolean));
+    const hasFilter = Boolean(
+      rabViewState.filterKepengurusan ||
+      rabViewState.filterSatker ||
+      rabViewState.filterSubSatker ||
+      rabViewState.filterKegiatanId ||
+      rabViewState.filterBulan
+    );
+    const totalProgram = hasFilter ? uniqueProgs.size : store.state.programs.length;
+    const totalAnggaran = filteredRows.reduce((sum, r) => sum + (Number(r.jumlah) || 0), 0);
+    return {
+      totalProgram,
+      totalKegiatan: matchedKegs.length,
+      totalAnggaran
+    };
+  }
+
+  const uniqueKegIds = new Set(filteredRows.map(r => r.kegiatanId).filter(Boolean));
+  const uniqueProgs = new Set(filteredRows.map(r => r.program).filter(Boolean));
+  const totalAnggaran = filteredRows.reduce((sum, r) => sum + (Number(r.jumlah) || 0), 0);
+
+  return {
+    totalProgram: uniqueProgs.size,
+    totalKegiatan: uniqueKegIds.size,
+    totalAnggaran
+  };
+}
+
+export function renderRabView(container, options = {}) {
+  if (options.filterKegiatanId) {
+    rabViewState.mode = 'detail_waktu';
+    rabViewState.selectedKegiatanId = options.filterKegiatanId;
+  } else if (options.mode) {
+    rabViewState.mode = options.mode === 'spreadsheet' ? 'default' : options.mode;
+  }
+
+  const { rabSummaryRows, rabPerDateRows } = store.buildSheetExportPayload();
+
+  container.innerHTML = `
+    <!-- SWITCHER 3 TAMPILAN RAB -->
+    <div class="surface-card" style="margin-bottom:16px;">
+      <div style="padding:13px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; background:var(--slate-50);">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="text-xs font-bold" style="color:var(--slate-600); text-transform:uppercase; margin-right:4px;">Pilih Tampilan RAB:</span>
+
+          <button
+            type="button"
+            class="btn btn-sm ${rabViewState.mode === 'default' ? 'btn-primary' : 'btn-secondary'}"
+            data-switch-rab-mode="default"
+          >
+            1. Tabel RAB Spreadsheet (${rabSummaryRows.length} Baris)
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-sm ${rabViewState.mode === 'per_tanggal' ? 'btn-primary' : 'btn-secondary'}"
+            data-switch-rab-mode="per_tanggal"
+          >
+            2. Tabel Rincian Per Tanggal (${rabPerDateRows.length} Baris)
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-sm ${rabViewState.mode === 'detail_waktu' ? 'btn-primary' : 'btn-secondary'}"
+            data-switch-rab-mode="detail_waktu"
+          >
+            3. Detail Per Waktu (Per Kegiatan)
+          </button>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-export-rab-active-csv">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Unduh CSV Tampilan Ini</span>
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-top-add-rab">
+            + Tambah Item RAB
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONTAINER ISI TAMPILAN AKTIF -->
+    <div id="rab-active-mode-mount"></div>
+  `;
+
+  // Bind switcher 3 tampilan
+  container.querySelectorAll('[data-switch-rab-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      rabViewState.mode = btn.getAttribute('data-switch-rab-mode');
+      if (rabViewState.mode === 'detail_waktu' && !rabViewState.selectedKegiatanId) {
+        rabViewState.selectedKegiatanId = rabViewState.filterKegiatanId || store.state.kegiatans[0]?.id || '';
+      }
+      renderRabView(container);
+    });
+  });
+
+  // Tombol + Tambah Item RAB
+  container.querySelector('#btn-top-add-rab')?.addEventListener('click', () => {
+    const defaultKeg = rabViewState.mode === 'detail_waktu'
+      ? rabViewState.selectedKegiatanId
+      : rabViewState.filterKegiatanId;
+    openRabModal(null, defaultKeg, () => renderRabView(container));
+  });
+
+  // Tombol Unduh CSV sesuai tampilan yang sedang dibuka
+  container.querySelector('#btn-export-rab-active-csv')?.addEventListener('click', () => {
+    const headers = [
+      'NO', 'SATUAN KERJA', 'SUB SATUAN KERJA', 'PROGRAM', 'KEGIATAN',
+      'Tanggal Pelaksanaan', 'ITEM BELANJA', 'KUANTITAS JML', 'KUANTITAS KET',
+      'FREKUENSI JML', 'FREKUENSI KET', 'VOLUME', 'HARGA SATUAN', 'JUMLAH'
+    ];
+    const sourceRows = rabViewState.mode === 'per_tanggal' ? rabPerDateRows : rabSummaryRows;
+    const rows = sourceRows.map(r => [
+      r.no, r.satker, r.subSatker, r.program, r.kegiatan,
+      r.tanggal, r.itemBelanja, r.kuantitasJml, r.kuantitasKet,
+      r.frekuensiJml, r.frekuensiKet, r.volume, r.hargaSatuan, r.jumlah
+    ]);
+    const fname = rabViewState.mode === 'per_tanggal'
+      ? 'RAB_Rincian_Per_Tanggal_2027.csv'
+      : 'RAB_Spreadsheet_2027.csv';
+    downloadCsvFile(fname, headers, rows);
+    showToast(`File ${fname} berhasil diunduh!`, 'success');
+  });
+
+  const mountEl = container.querySelector('#rab-active-mode-mount');
+  if (rabViewState.mode === 'default') {
+    renderView1DefaultSpreadsheet(mountEl, container, rabSummaryRows);
+  } else if (rabViewState.mode === 'per_tanggal') {
+    renderView2RincianPerTanggal(mountEl, container, rabPerDateRows);
+  } else {
+    renderView3DetailPerWaktu(mountEl, container);
+  }
+}
+
+/**
+ * ============================================================================
+ * TAMPILAN 1 (DEFAULT): TABEL RAB SPREADSHEET
+ * Tanggal pelaksanaan jadi satu kolom ("15 April 2027, 15 Agustus 2027, 15 Oktober 2027")
+ * ============================================================================
+ */
+function renderView1DefaultSpreadsheet(mountEl, rootContainer, rabSummaryRows) {
+  const satkerList = store.getSatkerList(rabViewState.filterKepengurusan);
+  const subSatkerOptions = store.getSubSatkerList(rabViewState.filterSatker, rabViewState.filterKepengurusan);
+  const kegiatans = store.state.kegiatans.filter(k => {
+    if (rabViewState.filterKepengurusan && store.getKepengurusanBySatker(k.satker) !== rabViewState.filterKepengurusan) return false;
+    if (rabViewState.filterSatker && k.satker !== rabViewState.filterSatker) return false;
+    if (rabViewState.filterSubSatker && k.subSatker !== rabViewState.filterSubSatker) return false;
+    return true;
+  });
+
+  const filteredRows = rabSummaryRows.filter(r => matchesRabRowFilter(r, false));
+  const totalFiltered = filteredRows.reduce((sum, r) => sum + r.jumlah, 0);
+  const shapeMetrics = computeRabShapeMetrics(filteredRows);
+
+  mountEl.innerHTML = `
+    ${renderTopFilterAndShapesHtml(satkerList, subSatkerOptions, shapeMetrics)}
+
+    <div class="surface-card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">1. Tabel RAB Spreadsheet (Tanggal Pelaksanaan Gabung Satu Kolom)</h3>
+          <p class="card-subtitle">
+            Menampilkan 1 baris per item belanja kegiatan dengan daftar tanggal pelaksanaan berada dalam satu kolom (contoh: <em>15 April 2027, 15 Agustus 2027, 15 Oktober 2027</em>).
+          </p>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <select id="rab-main-kegiatan" class="form-control form-control-sm" style="max-width:300px;">
+            <option value="">Semua Kegiatan (${kegiatans.length})</option>
+            ${kegiatans.map(k => `<option value="${k.id}" ${rabViewState.filterKegiatanId === k.id ? 'selected' : ''}>${escapeHtml(k.nama)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th rowspan="2" style="width:45px;" class="text-center">NO</th>
+              <th rowspan="2" style="width:135px;">SATUAN KERJA</th>
+              <th rowspan="2" style="width:160px;">SUB SATUAN KERJA</th>
+              <th rowspan="2" style="width:170px;">PROGRAM</th>
+              <th rowspan="2" style="min-width:210px;">KEGIATAN</th>
+              <th rowspan="2" style="min-width:210px;">Tanggal Pelaksanaan</th>
+              <th rowspan="2" style="width:160px;">ITEM BELANJA</th>
+              <th colspan="2" class="text-center">KUANTITAS</th>
+              <th colspan="2" class="text-center">FREKUENSI</th>
+              <th rowspan="2" style="width:80px;" class="text-center">VOLUME</th>
+              <th rowspan="2" style="width:125px;" class="text-right">HARGA SATUAN</th>
+              <th rowspan="2" style="width:140px;" class="text-right">JUMLAH</th>
+              <th rowspan="2" style="width:120px;" class="text-center">AKSI</th>
+            </tr>
+            <tr>
+              <th style="width:60px;" class="text-center">JML</th>
+              <th style="width:80px;" class="text-center">KET</th>
+              <th style="width:60px;" class="text-center">JML</th>
+              <th style="width:75px;" class="text-center">KET</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filteredRows.length === 0 ? `
+              <tr>
+                <td colspan="15" class="text-center" style="padding:38px; color:var(--text-muted);">
+                  Belum ada rincian item RAB. Klik <strong>+ Tambah Item RAB</strong> untuk mulai mengisi anggaran.
+                </td>
+              </tr>
+            ` : filteredRows.map((r, idx) => `
+              <tr>
+                <td class="text-center font-mono">${idx + 1}</td>
+                <td>${escapeHtml(r.satker)}</td>
+                <td>${escapeHtml(r.subSatker)}</td>
+                <td class="text-xs">${escapeHtml(r.program)}</td>
+                <td>
+                  <div class="font-bold" style="color:var(--slate-900);">${escapeHtml(r.kegiatan)}</div>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-jump-detail-waktu="${r.kegiatanId}"
+                    style="padding:2px 6px; margin-top:4px; color:#0284c7; font-weight:700;"
+                  >
+                    Detail Per Waktu &rarr;
+                  </button>
+                </td>
+                <td>
+                  <div style="font-size:12.5px; color:var(--slate-800); line-height:1.45;">
+                    ${escapeHtml(r.tanggal)}
+                  </div>
+                </td>
+                <td class="font-bold">${escapeHtml(r.itemBelanja)}</td>
+                <td class="text-center font-mono font-bold">${formatNumber(r.kuantitasJml)}</td>
+                <td class="text-center">${escapeHtml(r.kuantitasKet)}</td>
+                <td class="text-center font-mono font-bold">${formatNumber(r.frekuensiJml)}</td>
+                <td class="text-center">${escapeHtml(r.frekuensiKet)}</td>
+                <td class="text-center font-mono font-bold" style="background:var(--slate-50);">${formatNumber(r.volume)}</td>
+                <td class="text-right font-mono">${formatRupiah(r.hargaSatuan)}</td>
+                <td class="text-right font-mono font-bold" style="color:var(--primary-700); background:var(--slate-50);">
+                  ${formatRupiah(r.jumlah)}
+                </td>
+                <td class="text-center">
+                  <div style="display:flex; gap:4px; justify-content:center;">
+                    <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${r.rabId}">Edit</button>
+                    <button type="button" class="btn btn-ghost-danger btn-xs" data-del-rab="${r.rabId}">&times;</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+          <tfoot>
+            <tr style="background:var(--slate-100); font-weight:800;">
+              <td colspan="13" class="text-right">TOTAL ANGGARAN RAB</td>
+              <td class="text-right font-mono" style="color:var(--primary-800); font-size:14px;">${formatRupiah(totalFiltered)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  `;
+
+  bindCommonFilterEvents(mountEl, rootContainer);
+}
+
+/**
+ * ============================================================================
+ * TAMPILAN 2: TABEL RINCIAN PER TANGGAL
+ * Setiap tanggal pelaksanaan dipecah menjadi baris tersendiri
+ * ============================================================================
+ */
+function renderView2RincianPerTanggal(mountEl, rootContainer, rabPerDateRows) {
+  const satkerList = store.getSatkerList(rabViewState.filterKepengurusan);
+  const subSatkerOptions = store.getSubSatkerList(rabViewState.filterSatker, rabViewState.filterKepengurusan);
+  const kegiatans = store.state.kegiatans.filter(k => {
+    if (rabViewState.filterKepengurusan && store.getKepengurusanBySatker(k.satker) !== rabViewState.filterKepengurusan) return false;
+    if (rabViewState.filterSatker && k.satker !== rabViewState.filterSatker) return false;
+    if (rabViewState.filterSubSatker && k.subSatker !== rabViewState.filterSubSatker) return false;
+    return true;
+  });
+
+  const filteredRows = rabPerDateRows.filter(r => matchesRabRowFilter(r, true));
+  const totalFiltered = filteredRows.reduce((sum, r) => sum + r.jumlah, 0);
+  const shapeMetrics = computeRabShapeMetrics(filteredRows);
+
+  mountEl.innerHTML = `
+    ${renderTopFilterAndShapesHtml(satkerList, subSatkerOptions, shapeMetrics)}
+
+    <div class="surface-card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">2. Tabel RAB Rincian Per Tanggal Pelaksanaan</h3>
+          <p class="card-subtitle">
+            Setiap waktu/tanggal pelaksanaan dirinci menjadi baris tersendiri (Frekuensi = 1 Kali per baris tanggal).
+          </p>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <select id="rab-main-kegiatan" class="form-control form-control-sm" style="max-width:300px;">
+            <option value="">Semua Kegiatan (${kegiatans.length})</option>
+            ${kegiatans.map(k => `<option value="${k.id}" ${rabViewState.filterKegiatanId === k.id ? 'selected' : ''}>${escapeHtml(k.nama)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th rowspan="2" style="width:45px;" class="text-center">NO</th>
+              <th rowspan="2" style="width:135px;">SATUAN KERJA</th>
+              <th rowspan="2" style="width:160px;">SUB SATUAN KERJA</th>
+              <th rowspan="2" style="width:170px;">PROGRAM</th>
+              <th rowspan="2" style="min-width:210px;">KEGIATAN</th>
+              <th rowspan="2" style="width:160px;">Tanggal Pelaksanaan</th>
+              <th rowspan="2" style="width:160px;">ITEM BELANJA</th>
+              <th colspan="2" class="text-center">KUANTITAS</th>
+              <th colspan="2" class="text-center">FREKUENSI</th>
+              <th rowspan="2" style="width:80px;" class="text-center">VOLUME</th>
+              <th rowspan="2" style="width:125px;" class="text-right">HARGA SATUAN</th>
+              <th rowspan="2" style="width:140px;" class="text-right">JUMLAH</th>
+              <th rowspan="2" style="width:120px;" class="text-center">AKSI</th>
+            </tr>
+            <tr>
+              <th style="width:60px;" class="text-center">JML</th>
+              <th style="width:80px;" class="text-center">KET</th>
+              <th style="width:60px;" class="text-center">JML</th>
+              <th style="width:75px;" class="text-center">KET</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filteredRows.length === 0 ? `
+              <tr>
+                <td colspan="15" class="text-center" style="padding:38px; color:var(--text-muted);">
+                  Belum ada baris rincian tanggal RAB.
+                </td>
+              </tr>
+            ` : filteredRows.map((r, idx) => `
+              <tr>
+                <td class="text-center font-mono">${idx + 1}</td>
+                <td>${escapeHtml(r.satker)}</td>
+                <td>${escapeHtml(r.subSatker)}</td>
+                <td class="text-xs">${escapeHtml(r.program)}</td>
+                <td class="font-bold">${escapeHtml(r.kegiatan)}</td>
+                <td><span class="badge badge-indigo">${escapeHtml(r.tanggal)}</span></td>
+                <td class="font-bold">${escapeHtml(r.itemBelanja)}</td>
+                <td class="text-center font-mono font-bold">${formatNumber(r.kuantitasJml)}</td>
+                <td class="text-center">${escapeHtml(r.kuantitasKet)}</td>
+                <td class="text-center font-mono font-bold">${formatNumber(r.frekuensiJml)}</td>
+                <td class="text-center">${escapeHtml(r.frekuensiKet)}</td>
+                <td class="text-center font-mono font-bold" style="background:var(--slate-50);">${formatNumber(r.volume)}</td>
+                <td class="text-right font-mono">${formatRupiah(r.hargaSatuan)}</td>
+                <td class="text-right font-mono font-bold" style="color:var(--primary-700); background:var(--slate-50);">
+                  ${formatRupiah(r.jumlah)}
+                </td>
+                <td class="text-center">
+                  <div style="display:flex; gap:4px; justify-content:center;">
+                    <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${r.rabId}">Edit</button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost-danger btn-xs"
+                      data-uncheck-date-rab="${r.rabId}"
+                      data-date-iso="${r.dateIso}"
+                      title="Hapus item pada tanggal ini"
+                    >&times;</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+          <tfoot>
+            <tr style="background:var(--slate-100); font-weight:800;">
+              <td colspan="13" class="text-right">TOTAL ANGGARAN RAB</td>
+              <td class="text-right font-mono" style="color:var(--primary-800); font-size:14px;">${formatRupiah(totalFiltered)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  `;
+
+  bindCommonFilterEvents(mountEl, rootContainer);
+}
+
+function renderTopFilterAndShapesHtml(satkerList, subSatkerOptions, shapeMetrics) {
+  return `
+    <!-- TOP FILTER CARD (6 FILTER SESUAI DESAIN GAMBAR) -->
+    <div class="top-filter-card">
+      <div class="top-filter-grid">
+        <!-- 1. Cari data... -->
+        <div class="filter-input-wrap">
+          <span class="filter-input-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </span>
+          <input
+            type="search"
+            id="rab-main-search"
+            class="form-control"
+            placeholder="Cari data..."
+            value="${escapeHtml(rabViewState.search)}"
+          />
+        </div>
+
+        <!-- 2. Semua Satuan Kerja -->
+        <div class="filter-input-wrap">
+          <span class="filter-input-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/></svg>
+          </span>
+          <select id="rab-main-satker" class="form-control">
+            <option value="">Semua Satuan Kerja</option>
+            ${satkerList.map(s => `<option value="${escapeHtml(s.nama)}" ${rabViewState.filterSatker === s.nama ? 'selected' : ''}>${escapeHtml(s.nama)}</option>`).join('')}
+          </select>
+        </div>
+
+        <!-- 3. Semua Sub Satuan Kerja -->
+        <div class="filter-input-wrap">
+          <span class="filter-input-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </span>
+          <select id="rab-main-subsatker" class="form-control">
+            <option value="">Semua Sub Satuan Kerja</option>
+            ${subSatkerOptions.map(sub => `<option value="${escapeHtml(sub)}" ${rabViewState.filterSubSatker === sub ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}
+          </select>
+        </div>
+
+        <!-- 4. Semua Kepengurusan (Putra / Putri) -->
+        <div class="filter-input-wrap">
+          <span class="filter-input-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
+          </span>
+          <select id="rab-main-kepengurusan" class="form-control">
+            <option value="">Semua Kepengurusan</option>
+            <option value="Putra" ${rabViewState.filterKepengurusan === 'Putra' ? 'selected' : ''}>Putra</option>
+            <option value="Putri" ${rabViewState.filterKepengurusan === 'Putri' ? 'selected' : ''}>Putri</option>
+          </select>
+        </div>
+
+        <!-- 5. Semua Bulan -->
+        <div class="filter-input-wrap">
+          <span class="filter-input-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </span>
+          <select id="rab-main-bulan" class="form-control">
+            <option value="">Semua Bulan</option>
+            ${BULAN_OPTIONS.map(b => `<option value="${b.value}" ${rabViewState.filterBulan === b.value ? 'selected' : ''}>${b.label}</option>`).join('')}
+          </select>
+        </div>
+
+        <!-- 6. Semua Anggaran (Beranggaran / Non Anggaran) -->
+        <div class="filter-input-wrap">
+          <span class="filter-input-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+          </span>
+          <select id="rab-main-anggaran" class="form-control">
+            <option value="">Semua Anggaran</option>
+            <option value="Beranggaran" ${rabViewState.filterAnggaran === 'Beranggaran' ? 'selected' : ''}>Beranggaran</option>
+            <option value="Non Anggaran" ${rabViewState.filterAnggaran === 'Non Anggaran' ? 'selected' : ''}>Non Anggaran</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 SHAPE KPI CARDS (BIRU: TOTAL PROGRAM | HIJAU: TOTAL KEGIATAN | ORANYE: TOTAL ANGGARAN) -->
+    <div class="shape-kpi-grid">
+      <div class="shape-kpi-card shape-blue">
+        <div>
+          <div class="shape-kpi-label">TOTAL PROGRAM</div>
+          <div class="shape-kpi-value">${formatNumber(shapeMetrics.totalProgram)}</div>
+        </div>
+        <div class="shape-kpi-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+        </div>
+      </div>
+
+      <div class="shape-kpi-card shape-green">
+        <div>
+          <div class="shape-kpi-label">TOTAL KEGIATAN</div>
+          <div class="shape-kpi-value">${formatNumber(shapeMetrics.totalKegiatan)}</div>
+        </div>
+        <div class="shape-kpi-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+      </div>
+
+      <div class="shape-kpi-card shape-orange">
+        <div>
+          <div class="shape-kpi-label">TOTAL ANGGARAN</div>
+          <div class="shape-kpi-value">${formatRupiah(shapeMetrics.totalAnggaran)}</div>
+        </div>
+        <div class="shape-kpi-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function bindCommonFilterEvents(mountEl, rootContainer) {
+  mountEl.querySelector('#rab-main-search')?.addEventListener('input', (e) => {
+    rabViewState.search = e.target.value;
+    const pos = e.target.selectionStart;
+    renderRabView(rootContainer);
+    const inputAfter = rootContainer.querySelector('#rab-main-search');
+    if (inputAfter) {
+      inputAfter.focus();
+      try { inputAfter.setSelectionRange(pos, pos); } catch (_) {}
+    }
+  });
+
+  mountEl.querySelector('#rab-main-satker')?.addEventListener('change', (e) => {
+    rabViewState.filterSatker = e.target.value;
+    rabViewState.filterSubSatker = '';
+    rabViewState.filterKegiatanId = '';
+    renderRabView(rootContainer);
+  });
+
+  mountEl.querySelector('#rab-main-subsatker')?.addEventListener('change', (e) => {
+    rabViewState.filterSubSatker = e.target.value;
+    rabViewState.filterKegiatanId = '';
+    renderRabView(rootContainer);
+  });
+
+  mountEl.querySelector('#rab-main-kepengurusan')?.addEventListener('change', (e) => {
+    rabViewState.filterKepengurusan = e.target.value;
+    if (rabViewState.filterSatker && rabViewState.filterKepengurusan) {
+      const kep = store.getKepengurusanBySatker(rabViewState.filterSatker);
+      if (kep !== rabViewState.filterKepengurusan) {
+        rabViewState.filterSatker = '';
+        rabViewState.filterSubSatker = '';
+        rabViewState.filterKegiatanId = '';
+      }
+    }
+    renderRabView(rootContainer);
+  });
+
+  mountEl.querySelector('#rab-main-bulan')?.addEventListener('change', (e) => {
+    rabViewState.filterBulan = e.target.value;
+    renderRabView(rootContainer);
+  });
+
+  mountEl.querySelector('#rab-main-anggaran')?.addEventListener('change', (e) => {
+    rabViewState.filterAnggaran = e.target.value;
+    renderRabView(rootContainer);
+  });
+
+  mountEl.querySelector('#rab-main-kegiatan')?.addEventListener('change', (e) => {
+    rabViewState.filterKegiatanId = e.target.value;
+    renderRabView(rootContainer);
+  });
+
+  mountEl.querySelectorAll('[data-jump-detail-waktu]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      rabViewState.mode = 'detail_waktu';
+      rabViewState.selectedKegiatanId = btn.getAttribute('data-jump-detail-waktu');
+      renderRabView(rootContainer);
+    });
+  });
+
+  mountEl.querySelectorAll('[data-edit-rab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rabId = btn.getAttribute('data-edit-rab');
+      const item = store.state.rabItems.find(r => r.id === rabId);
+      if (item) openRabModal(item, item.kegiatanId, () => renderRabView(rootContainer));
+    });
+  });
+
+  mountEl.querySelectorAll('[data-del-rab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rabId = btn.getAttribute('data-del-rab');
+      const item = store.state.rabItems.find(r => r.id === rabId);
+      if (!item) return;
+      if (confirm(`Hapus item belanja "${item.itemBelanja}" dari RAB?`)) {
+        store.deleteRabItem(rabId);
+        showToast('Item RAB berhasil dihapus!', 'info');
+        renderRabView(rootContainer);
+      }
+    });
+  });
+
+  mountEl.querySelectorAll('[data-uncheck-date-rab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rabId = btn.getAttribute('data-uncheck-date-rab');
+      const dateIso = btn.getAttribute('data-date-iso');
+      const item = store.state.rabItems.find(r => r.id === rabId);
+      if (!item) return;
+      const computed = store.computeRabItem(item);
+      if (computed.activeAllocations.length <= 1) {
+        if (confirm(`Hapus item belanja "${item.itemBelanja}" dari RAB?`)) {
+          store.deleteRabItem(rabId);
+          renderRabView(rootContainer);
+        }
+      } else {
+        store.updateRabItemDateAllocation(rabId, dateIso, { enabled: false });
+        showToast(`Baris tanggal ${formatDateIndo(dateIso, false)} dihapus!`, 'info');
+        renderRabView(rootContainer);
+      }
+    });
+  });
+}
+
+/**
+ * ============================================================================
+ * TAMPILAN 3: DETAIL PER WAKTU PELAKSANAAN (PER KEGIATAN)
+ * Menampilkan Tabel Info Kegiatan, Rekap Setahun, & Kartu Biru Per Waktu
+ * ============================================================================
+ */
+function renderView3DetailPerWaktu(mountEl, rootContainer) {
+  const kegiatans = store.state.kegiatans;
+  if (kegiatans.length === 0) {
+    mountEl.innerHTML = `
+      <div class="surface-card">
+        <div class="card-body text-center" style="padding:42px;">
+          Belum ada Kegiatan di DPPK. Tambahkan Program &amp; Kegiatan terlebih dahulu.
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const keg = kegiatans.find(k => k.id === rabViewState.selectedKegiatanId) || kegiatans[0];
+  rabViewState.selectedKegiatanId = keg.id;
+  const prog = store.state.programs.find(p => p.id === keg.programId);
+  const items = store.getRabItemsByKegiatan(keg.id);
+  const totalSetahunKegiatan = items.reduce((sum, item) => sum + item.totalSetahun, 0);
+  const sortedDates = [...(keg.tanggalList || [])].sort();
+
+  mountEl.innerHTML = `
+    <div class="surface-card">
+      <div class="card-header" style="background:var(--slate-50);">
+        <div>
+          <div class="text-xs text-muted">3. Detail Per Waktu Pelaksanaan &rsaquo; <strong>Rekap Setahun &amp; Rincian Per Tanggal</strong></div>
+          <h3 class="card-title" style="margin-top:2px;">${escapeHtml(keg.nama)}</h3>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <label class="text-xs font-bold">Pilih Kegiatan:</label>
+          <select id="rab-detail-kegiatan-switcher" class="form-control form-control-sm" style="max-width:360px; font-weight:600;">
+            ${kegiatans.map(k => `
+              <option value="${k.id}" ${k.id === keg.id ? 'selected' : ''}>
+                ${escapeHtml(k.nama)} (${(k.tanggalList || []).length} Jadwal)
+              </option>
+            `).join('')}
+          </select>
+        </div>
+      </div>
+
+      <!-- TABEL METADATA KEGIATAN -->
+      <div class="table-responsive">
+        <table class="keg-meta-table">
+          <tbody>
+            <tr>
+              <th>Satuan Kerja</th>
+              <td>${escapeHtml(keg.satker)}</td>
+            </tr>
+            <tr>
+              <th>Sub Satuan Kerja</th>
+              <td>${escapeHtml(keg.subSatker)}</td>
+            </tr>
+            <tr>
+              <th>Program</th>
+              <td>${escapeHtml(prog ? prog.nama : '-')}</td>
+            </tr>
+            <tr>
+              <th>Kegiatan</th>
+              <td class="font-bold" style="color:var(--slate-900);">${escapeHtml(keg.nama)}</td>
+            </tr>
+            <tr>
+              <th>Waktu Pelaksanaan</th>
+              <td>
+                <div style="display:flex; flex-direction:column; gap:4px;">
+                  ${sortedDates.map(d => `
+                    <div style="color:#2563eb; font-weight:600; font-size:12.5px; display:flex; align-items:center; gap:6px;">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      <span>${formatDateIndo(d, false)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- TOMBOL + RINCIAN BELANJA & TABEL REKAP SETAHUN -->
+      <div style="padding:14px 20px; border-top:1px solid var(--border-color); border-bottom:1px solid var(--border-color); background:var(--slate-50); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-detail-add-rab">
+            + RINCIAN BELANJA
+          </button>
+          <span class="text-xs text-muted">Rekapitulasi Belanja Setahun (${sortedDates.length} Waktu Pelaksanaan)</span>
+        </div>
+        <span class="badge badge-emerald">${items.length} Item Belanja</span>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:48px;" class="text-center">#</th>
+              <th>NAMA</th>
+              <th style="width:130px;">JENIS</th>
+              <th style="width:140px;" class="text-center">QTY SETAHUN</th>
+              <th style="width:120px;" class="text-center">SATUAN</th>
+              <th style="width:160px;" class="text-right">BIAYA SATUAN</th>
+              <th style="width:175px;" class="text-right">TOTAL SETAHUN</th>
+              <th style="width:125px;" class="text-center">AKSI</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.length === 0 ? `
+              <tr>
+                <td colspan="8" class="text-center" style="padding:32px; color:var(--text-muted);">
+                  Belum ada rincian belanja untuk kegiatan ini. Klik tombol <strong>+ RINCIAN BELANJA</strong> di atas.
+                </td>
+              </tr>
+            ` : items.map((item, idx) => `
+              <tr>
+                <td class="text-center font-mono">${idx + 1}</td>
+                <td>
+                  <div class="font-bold" style="color:var(--slate-900);">${escapeHtml(item.itemBelanja)}</div>
+                  <div class="text-xs text-muted" style="margin-top:2px;">
+                    ${escapeHtml(item.tanggalGabungan)}
+                  </div>
+                </td>
+                <td>${escapeHtml(item.jenisBelanja)}</td>
+                <td class="text-center font-mono font-bold" style="font-size:13.5px;">${formatNumber(item.qtySetahun)}</td>
+                <td class="text-center">${escapeHtml(item.kuantitasKet)}</td>
+                <td class="text-right font-mono">${formatRupiah(item.hargaSatuan)}</td>
+                <td class="text-right font-mono font-bold" style="color:var(--primary-700);">${formatRupiah(item.totalSetahun)}</td>
+                <td class="text-center">
+                  <div style="display:flex; gap:5px; justify-content:center;">
+                    <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${item.id}">Edit</button>
+                    <button type="button" class="btn btn-ghost-danger btn-xs" data-del-rab="${item.id}">&times;</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+          <tfoot>
+            <tr style="background:var(--slate-100); font-weight:800;">
+              <td colspan="6" class="text-right">TOTAL SETAHUN</td>
+              <td class="text-right font-mono" style="color:var(--primary-800); font-size:14.5px;">${formatRupiah(totalSetahunKegiatan)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- KARTU BIRU DETAIL PER WAKTU PELAKSANAAN -->
+    <div style="margin-top:26px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
+        <h3 style="font-size:14.5px; font-weight:800; color:#1d4ed8; letter-spacing:0.03em; text-transform:uppercase;">
+          DETAIL PER WAKTU PELAKSANAAN (${sortedDates.length} WAKTU)
+        </h3>
+      </div>
+
+      <div class="per-waktu-timeline">
+        ${sortedDates.map((dateIso, dateIdx) => {
+          const activeItemsForDate = items
+            .map(item => {
+              const alloc = item.dateAllocations.find(a => a.date === dateIso);
+              if (!alloc || !alloc.enabled || Number(alloc.qty) <= 0) return null;
+              const qty = Number(alloc.qty);
+              const subtotal = qty * item.hargaSatuan;
+              return {
+                ...item,
+                dateQty: qty,
+                dateSubtotal: subtotal
+              };
+            })
+            .filter(Boolean);
+
+          const totalForDate = activeItemsForDate.reduce((sum, it) => sum + it.dateSubtotal, 0);
+
+          return `
+            <div class="per-waktu-row">
+              <div class="per-waktu-number">${dateIdx + 1}</div>
+              <div class="per-waktu-card">
+                <div class="per-waktu-card-header">
+                  <span>Tanggal ${formatDateIndo(dateIso, false)}</span>
+                  <span style="font-size:12px; opacity:0.9;">${activeItemsForDate.length} Item &bull; ${formatRupiah(totalForDate)}</span>
+                </div>
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th style="width:48px;" class="text-center">#</th>
+                        <th>NAMA</th>
+                        <th style="width:130px;">JENIS</th>
+                        <th style="width:120px;" class="text-center">QTY</th>
+                        <th style="width:120px;" class="text-center">SATUAN</th>
+                        <th style="width:160px;" class="text-right">BIAYA SATUAN</th>
+                        <th style="width:170px;" class="text-right">TOTAL</th>
+                        <th style="width:110px;" class="text-center">AKSI</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${activeItemsForDate.length === 0 ? `
+                        <tr>
+                          <td colspan="8" class="text-center" style="padding:18px; color:var(--text-muted); font-size:12.5px;">
+                            Belum ada item belanja pada tanggal ini.
+                          </td>
+                        </tr>
+                      ` : activeItemsForDate.map((it, itemIdx) => `
+                        <tr>
+                          <td class="text-center font-mono">${itemIdx + 1}</td>
+                          <td class="font-bold">${escapeHtml(it.itemBelanja)}</td>
+                          <td>${escapeHtml(it.jenisBelanja)}</td>
+                          <td class="text-center font-mono font-bold">${formatNumber(it.dateQty)}</td>
+                          <td class="text-center">${escapeHtml(it.kuantitasKet)}</td>
+                          <td class="text-right font-mono">${formatRupiah(it.hargaSatuan)}</td>
+                          <td class="text-right font-mono font-bold">${formatRupiah(it.dateSubtotal)}</td>
+                          <td class="text-center">
+                            <div style="display:flex; gap:4px; justify-content:center;">
+                              <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${it.id}">Ubah</button>
+                              <button
+                                type="button"
+                                class="btn btn-ghost-danger btn-xs"
+                                data-uncheck-date-rab="${it.id}"
+                                data-date-iso="${dateIso}"
+                                title="Hapus dari tanggal ini"
+                              >&times;</button>
+                            </div>
+                          </td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                    <tfoot>
+                      <tr style="background:var(--slate-100); font-weight:800;">
+                        <td colspan="6" class="text-right">TOTAL</td>
+                        <td class="text-right font-mono" style="color:var(--slate-900);">${formatRupiah(totalForDate)}</td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+
+  mountEl.querySelector('#rab-detail-kegiatan-switcher')?.addEventListener('change', (e) => {
+    rabViewState.selectedKegiatanId = e.target.value;
+    renderRabView(rootContainer);
+  });
+
+  mountEl.querySelector('#btn-detail-add-rab')?.addEventListener('click', () => {
+    openRabModal(null, keg.id, () => renderRabView(rootContainer));
+  });
+
+  mountEl.querySelectorAll('[data-edit-rab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rabId = btn.getAttribute('data-edit-rab');
+      const item = store.state.rabItems.find(r => r.id === rabId);
+      if (item) openRabModal(item, item.kegiatanId, () => renderRabView(rootContainer));
+    });
+  });
+
+  mountEl.querySelectorAll('[data-del-rab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rabId = btn.getAttribute('data-del-rab');
+      const item = store.state.rabItems.find(r => r.id === rabId);
+      if (!item) return;
+      if (confirm(`Hapus item belanja "${item.itemBelanja}" dari seluruh waktu pelaksanaan kegiatan ini?`)) {
+        store.deleteRabItem(rabId);
+        showToast('Item belanja dihapus!', 'info');
+        renderRabView(rootContainer);
+      }
+    });
+  });
+
+  mountEl.querySelectorAll('[data-uncheck-date-rab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rabId = btn.getAttribute('data-uncheck-date-rab');
+      const dateIso = btn.getAttribute('data-date-iso');
+      store.updateRabItemDateAllocation(rabId, dateIso, { enabled: false });
+      showToast(`Item dihapus dari tanggal ${formatDateIndo(dateIso, false)}`, 'info');
+      renderRabView(rootContainer);
+    });
+  });
+}
+
+/**
+ * ============================================================================
+ * MODAL FORM INPUT ITEM BELANJA RAB + POPUP KATALOG PAGINATION
+ * Susunan rapi urut dari atas ke bawah dengan Tabel Tanggal Pelaksanaan terstruktur:
+ * 1. Pilih Kegiatan
+ * 2. Pilih Item Katalog (Tombol/Input membuka Popup Tabel Katalog Ber-Pagination)
+ * 3. Harga Satuan & Satuan (dalam 2 kolom sejajar seperti Gambar 1)
+ * 4. Tabel Tanggal Pelaksanaan (Kolom: Centang | No | Tanggal Pelaksanaan | Kuantitas | Satuan | Subtotal)
+ * 5. Total Setahun
+ * ============================================================================
+ */
+function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
+  const kegiatans = store.state.kegiatans;
+  if (kegiatans.length === 0) {
+    showToast('Tambahkan Kegiatan di menu DPPK terlebih dahulu!', 'error');
+    return;
+  }
+
+  const satuanQtyList = store.state.master.satuanKuantitas || ['Orang', 'Majelis', 'Paket', 'Set', 'Unit', 'Pcs'];
+
+  let currentKegId = existingItem ? existingItem.kegiatanId : (defaultKegiatanId || kegiatans[0].id);
+  let currentKeg = kegiatans.find(k => k.id === currentKegId) || kegiatans[0];
+
+  let allocations = store.normalizeDateAllocations(
+    existingItem || { kuantitasJml: 1, selectedDates: currentKeg.tanggalList },
+    currentKeg
+  );
+
+  openModal({
+    title: existingItem ? 'Edit Rincian Belanja (RAB)' : 'Tambah Rincian Belanja (RAB)',
+    subtitle: 'Pilih item dari katalog, lalu atur kuantitas pada tabel tanggal pelaksanaan di bawah',
+    size: 'lg',
+    contentHtml: `
+      <div class="form-grid" style="gap:16px;">
+        <!-- 1. PILIH KEGIATAN -->
+        <div class="form-group col-12">
+          <label class="form-label">1. Pilih Detail Kegiatan *</label>
+          <select id="rab-kegiatan-id" class="form-control">
+            ${kegiatans.map(k => `
+              <option value="${k.id}" ${k.id === currentKeg.id ? 'selected' : ''}>
+                ${escapeHtml(k.nama)} — (${(k.tanggalList || []).length} Tanggal Pelaksanaan)
+              </option>
+            `).join('')}
+          </select>
+        </div>
+
+        <!-- 2. KATALOG / NAMA ITEM BELANJA -->
+        <div class="form-group col-12">
+          <label class="form-label">2. Katalog / Item Belanja *</label>
+          <div style="display:flex; gap:8px; align-items:stretch;">
+            <input
+              type="text"
+              id="rab-item-belanja"
+              class="form-control"
+              value="${escapeHtml(existingItem ? existingItem.itemBelanja : '')}"
+              placeholder="Klik tombol 'Pilih dari Katalog' atau ketik nama item belanja..."
+            />
+            <button type="button" class="btn btn-indigo" id="btn-open-katalog-popup" style="flex-shrink:0; padding:0 16px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span>Pilih dari Katalog (${store.getKatalogList().length.toLocaleString('id-ID')})</span>
+            </button>
+          </div>
+          <span class="form-hint" id="rab-katalog-maks-hint">
+            Klik <strong>Pilih dari Katalog</strong> untuk mencari &amp; mencentang item dari sheet <code>KATALOG</code>.
+          </span>
+        </div>
+
+        <!-- 3. HARGA SATUAN, SATUAN, & JENIS (SEJAJAR RAPI 3 KOLOM SAMA LEBAR) -->
+        <div class="form-group col-4">
+          <label class="form-label">3. Harga Satuan (Rp) *</label>
+          <input
+            type="number"
+            id="rab-harga-satuan"
+            class="form-control font-mono font-bold"
+            min="0"
+            step="500"
+            value="${existingItem ? existingItem.hargaSatuan : 5000}"
+          />
+        </div>
+
+        <div class="form-group col-4">
+          <label class="form-label">Satuan *</label>
+          <input
+            type="text"
+            id="rab-qty-ket"
+            list="rab-satuan-qty-list"
+            class="form-control"
+            value="${escapeHtml(existingItem ? existingItem.kuantitasKet : 'Orang')}"
+            placeholder="Orang / Unit / Pcs"
+          />
+          <datalist id="rab-satuan-qty-list">
+            ${satuanQtyList.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}
+          </datalist>
+        </div>
+
+        <div class="form-group col-4">
+          <label class="form-label">Jenis Belanja</label>
+          <select id="rab-jenis-belanja" class="form-control">
+            <option value="Barang" ${(!existingItem || existingItem.jenisBelanja === 'Barang' || existingItem.jenisBelanja === 'Pembelian') ? 'selected' : ''}>Barang</option>
+            <option value="Jasa" ${(existingItem && (existingItem.jenisBelanja === 'Jasa' || existingItem.jenisBelanja === 'Jasa / Honor')) ? 'selected' : ''}>Jasa</option>
+          </select>
+        </div>
+
+        <!-- 4. TABEL TANGGAL PELAKSANAAN & KUANTITAS PER TANGGAL -->
+        <div class="form-group col-12">
+          <div style="border:1px solid var(--slate-200); border-radius:10px; overflow:hidden; background:#ffffff;">
+            <!-- Header Bar Tabel Tanggal Pelaksanaan -->
+            <div style="padding:10px 14px; background:var(--slate-100); border-bottom:1px solid var(--slate-200); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+              <div style="font-weight:700; font-size:13px; color:var(--slate-800);" id="rab-tanggal-header-label">
+                4. Tanggal Pelaksanaan (${allocations.length})
+              </div>
+
+              <!-- Isi Cepat Kuantitas Sama ke Semua Tanggal -->
+              <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                <span class="text-xs font-bold" style="color:var(--slate-600);">Samakan Kuantitas:</span>
+                <input
+                  type="number"
+                  id="rab-bulk-qty-input"
+                  class="form-control form-control-sm font-mono"
+                  style="width:90px; padding:4px 8px;"
+                  min="0"
+                  value="${allocations[0]?.qty || 1}"
+                  title="Ketik angka untuk mengisi semua tanggal sekaligus"
+                />
+                <button type="button" class="btn btn-indigo btn-xs" id="btn-apply-bulk-qty">
+                  Terapkan Semua
+                </button>
+              </div>
+            </div>
+
+            <!-- Tabel Rincian Tanggal Pelaksanaan -->
+            <div class="table-responsive" style="max-height:290px; overflow-y:auto;">
+              <table class="data-table" style="margin:0;">
+                <thead style="position:sticky; top:0; z-index:4;">
+                  <tr>
+                    <th style="width:44px;" class="text-center">
+                      <input
+                        type="checkbox"
+                        id="rab-toggle-all-checkbox"
+                        checked
+                        title="Centang / Hapus Centang Semua Tanggal"
+                        style="width:16px; height:16px; accent-color:var(--primary-600); cursor:pointer;"
+                      />
+                    </th>
+                    <th style="width:46px;" class="text-center">NO</th>
+                    <th>TANGGAL PELAKSANAAN</th>
+                    <th style="width:155px;" class="text-center">KUANTITAS</th>
+                    <th style="width:95px;" class="text-center">SATUAN</th>
+                    <th style="width:165px;" class="text-right">SUBTOTAL (RP)</th>
+                  </tr>
+                </thead>
+                <tbody id="rab-per-date-allocations-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. TOTAL SETAHUN -->
+        <div class="col-12">
+          <div class="calc-preview-banner">
+            <div>
+              <div class="text-xs text-muted">Ringkasan Volume &amp; Frekuensi Setahun</div>
+              <div style="font-size:14px; font-weight:700; color:var(--slate-800); margin-top:2px;" id="rab-modal-qty-setahun">
+                0 Orang (0 Waktu Pelaksanaan)
+              </div>
+            </div>
+            <div style="text-align:right;">
+              <div class="text-xs text-muted" style="font-weight:700; text-transform:uppercase;">Total Setahun</div>
+              <div class="font-mono font-bold" style="font-size:21px; color:var(--primary-700);" id="rab-modal-total-setahun">
+                Rp 0
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `,
+    onMount: (overlay) => {
+      const kegSelect = overlay.querySelector('#rab-kegiatan-id');
+      const itemInput = overlay.querySelector('#rab-item-belanja');
+      const btnOpenKatalog = overlay.querySelector('#btn-open-katalog-popup');
+      const katalogMaksHint = overlay.querySelector('#rab-katalog-maks-hint');
+      const hargaInput = overlay.querySelector('#rab-harga-satuan');
+      const qtyKetInput = overlay.querySelector('#rab-qty-ket');
+      const jenisSelect = overlay.querySelector('#rab-jenis-belanja');
+      const bulkQtyInput = overlay.querySelector('#rab-bulk-qty-input');
+      const btnApplyBulk = overlay.querySelector('#btn-apply-bulk-qty');
+      const toggleAllCb = overlay.querySelector('#rab-toggle-all-checkbox');
+      const headerLabel = overlay.querySelector('#rab-tanggal-header-label');
+      const tbodyContainer = overlay.querySelector('#rab-per-date-allocations-tbody');
+      const qtySetahunEl = overlay.querySelector('#rab-modal-qty-setahun');
+      const totalSetahunEl = overlay.querySelector('#rab-modal-total-setahun');
+
+      // Buka Popup Katalog dengan Pagination
+      btnOpenKatalog.addEventListener('click', () => {
+        openKatalogPickerModal({
+          currentValue: itemInput.value,
+          onSelect: (chosen) => {
+            itemInput.value = chosen.nama;
+            hargaInput.value = chosen.hargaDefault || 0;
+            qtyKetInput.value = chosen.satuanDefault || 'Unit';
+            if (chosen.jenis) {
+              jenisSelect.value = chosen.jenis === 'Jasa' ? 'Jasa' : 'Barang';
+            }
+            if (katalogMaksHint) {
+              katalogMaksHint.innerHTML = `Dipilih dari Katalog: <strong>${escapeHtml(chosen.nama)}</strong> &bull; Biaya Default: <strong>${formatRupiah(chosen.hargaDefault)}</strong> &bull; Maks. Kewajaran: <strong>${formatRupiah(chosen.maksBiaya || 0)}</strong>`;
+            }
+            renderAllocationsTable();
+          }
+        });
+      });
+
+      function updateSummaryAndRowTotals() {
+        const harga = Number(hargaInput.value) || 0;
+        const satuan = qtyKetInput.value.trim() || 'Orang';
+        let totalQty = 0;
+        let activeCount = 0;
+
+        allocations.forEach((alloc, idx) => {
+          const rowSubtotalEl = tbodyContainer.querySelector(`[data-row-subtotal="${idx}"]`);
+          const rowSatuanEl = tbodyContainer.querySelector(`[data-row-satuan="${idx}"]`);
+          const rowQty = alloc.enabled ? (Number(alloc.qty) || 0) : 0;
+          const rowTotal = rowQty * harga;
+
+          if (alloc.enabled && rowQty > 0) {
+            totalQty += rowQty;
+            activeCount++;
+          }
+          if (rowSatuanEl) {
+            rowSatuanEl.textContent = satuan;
+          }
+          if (rowSubtotalEl) {
+            rowSubtotalEl.textContent = formatRupiah(rowTotal);
+            rowSubtotalEl.style.color = alloc.enabled && rowQty > 0 ? 'var(--primary-700)' : 'var(--slate-400)';
+          }
+        });
+
+        if (toggleAllCb) {
+          toggleAllCb.checked = allocations.length > 0 && allocations.every(a => a.enabled);
+        }
+
+        headerLabel.textContent = `4. Tanggal Pelaksanaan (${activeCount} dari ${allocations.length} Tanggal Dicentang)`;
+        qtySetahunEl.textContent = `Total Volume: ${formatNumber(totalQty)} ${satuan} (${activeCount} Kali Pelaksanaan × Harga ${formatRupiah(harga)})`;
+        totalSetahunEl.textContent = formatRupiah(totalQty * harga);
+      }
+
+      function renderAllocationsTable() {
+        const harga = Number(hargaInput.value) || 0;
+        const satuan = qtyKetInput.value.trim() || 'Orang';
+
+        if (allocations.length === 0) {
+          tbodyContainer.innerHTML = `
+            <tr>
+              <td colspan="6" class="text-center" style="padding:22px; color:var(--text-muted);">
+                Kegiatan ini belum memiliki tanggal pelaksanaan di DPPK.
+              </td>
+            </tr>
+          `;
+          updateSummaryAndRowTotals();
+          return;
+        }
+
+        tbodyContainer.innerHTML = allocations.map((alloc, idx) => {
+          const rowQty = alloc.enabled ? (Number(alloc.qty) || 0) : 0;
+          const rowTotal = rowQty * harga;
+          return `
+            <tr style="${alloc.enabled ? 'background:#ffffff;' : 'background:var(--slate-50); opacity:0.65;'}">
+              <td class="text-center" style="vertical-align:middle;">
+                <input
+                  type="checkbox"
+                  data-alloc-check="${idx}"
+                  ${alloc.enabled ? 'checked' : ''}
+                  style="width:16px; height:16px; accent-color:var(--primary-600); cursor:pointer;"
+                />
+              </td>
+              <td class="text-center font-mono text-xs text-muted" style="vertical-align:middle;">
+                ${idx + 1}
+              </td>
+              <td style="vertical-align:middle;">
+                <label style="cursor:pointer; font-weight:600; color:var(--slate-800); display:block;">
+                  ${formatDateIndo(alloc.date, false)}
+                </label>
+              </td>
+              <td class="text-center" style="vertical-align:middle;">
+                <input
+                  type="number"
+                  class="form-control form-control-sm font-mono font-bold text-center"
+                  data-alloc-qty="${idx}"
+                  min="0"
+                  step="1"
+                  value="${alloc.qty}"
+                  ${alloc.enabled ? '' : 'disabled'}
+                  style="max-width:120px; margin:0 auto;"
+                />
+              </td>
+              <td class="text-center text-xs" data-row-satuan="${idx}" style="vertical-align:middle; color:var(--slate-600);">
+                ${escapeHtml(satuan)}
+              </td>
+              <td class="text-right font-mono font-bold" data-row-subtotal="${idx}" style="vertical-align:middle; color:${alloc.enabled && rowQty > 0 ? 'var(--primary-700)' : 'var(--slate-400)'};">
+                ${formatRupiah(rowTotal)}
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        tbodyContainer.querySelectorAll('[data-alloc-check]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            const idx = parseInt(cb.getAttribute('data-alloc-check'), 10);
+            allocations[idx].enabled = cb.checked;
+            if (cb.checked && (!allocations[idx].qty || allocations[idx].qty <= 0)) {
+              allocations[idx].qty = Number(bulkQtyInput.value) || 1;
+            }
+            renderAllocationsTable();
+          });
+        });
+
+        tbodyContainer.querySelectorAll('[data-alloc-qty]').forEach(inp => {
+          inp.addEventListener('input', () => {
+            const idx = parseInt(inp.getAttribute('data-alloc-qty'), 10);
+            allocations[idx].qty = Number(inp.value) || 0;
+            updateSummaryAndRowTotals();
+          });
+        });
+
+        updateSummaryAndRowTotals();
+      }
+
+      kegSelect.addEventListener('change', () => {
+        currentKegId = kegSelect.value;
+        currentKeg = kegiatans.find(k => k.id === currentKegId) || kegiatans[0];
+        const defaultQty = Number(bulkQtyInput.value) || 1;
+        allocations = (currentKeg.tanggalList || []).map(d => ({
+          date: d,
+          enabled: true,
+          qty: defaultQty
+        }));
+        renderAllocationsTable();
+      });
+
+      btnApplyBulk.addEventListener('click', () => {
+        const val = Number(bulkQtyInput.value) || 0;
+        allocations.forEach(a => {
+          if (a.enabled) a.qty = val;
+        });
+        renderAllocationsTable();
+      });
+
+      bulkQtyInput.addEventListener('input', () => {
+        const val = Number(bulkQtyInput.value) || 0;
+        allocations.forEach(a => {
+          if (a.enabled) a.qty = val;
+        });
+        renderAllocationsTable();
+      });
+
+      toggleAllCb.addEventListener('change', () => {
+        const isChecked = toggleAllCb.checked;
+        const defaultQty = Number(bulkQtyInput.value) || 1;
+        allocations.forEach(a => {
+          a.enabled = isChecked;
+          if (isChecked && (!a.qty || a.qty <= 0)) a.qty = defaultQty;
+        });
+        renderAllocationsTable();
+      });
+
+      hargaInput.addEventListener('input', updateSummaryAndRowTotals);
+      qtyKetInput.addEventListener('input', updateSummaryAndRowTotals);
+
+      renderAllocationsTable();
+    },
+    onConfirm: (overlay) => {
+      const kegiatanId = overlay.querySelector('#rab-kegiatan-id').value;
+      const itemBelanja = overlay.querySelector('#rab-item-belanja').value.trim();
+      const hargaSatuan = Number(overlay.querySelector('#rab-harga-satuan').value) || 0;
+      const kuantitasKet = overlay.querySelector('#rab-qty-ket').value.trim() || 'Orang';
+      const jenisBelanja = overlay.querySelector('#rab-jenis-belanja').value;
+
+      if (!itemBelanja) {
+        showToast('Nama Item Belanja wajib diisi!', 'error');
+        return false;
+      }
+
+      const activeAllocations = allocations.filter(a => a.enabled && Number(a.qty) > 0);
+      if (activeAllocations.length === 0) {
+        showToast('Centang minimal 1 Tanggal Pelaksanaan dengan Kuantitas > 0!', 'error');
+        return false;
+      }
+
+      if (existingItem) {
+        store.updateRabItem(existingItem.id, {
+          kegiatanId,
+          itemBelanja,
+          jenisBelanja,
+          kuantitasKet,
+          hargaSatuan,
+          dateAllocations: allocations
+        });
+        showToast('Rincian belanja berhasil diperbarui!', 'success');
+      } else {
+        store.addRabItem({
+          kegiatanId,
+          itemBelanja,
+          jenisBelanja,
+          kuantitasKet,
+          hargaSatuan,
+          dateAllocations: allocations
+        });
+        showToast('Rincian belanja berhasil ditambahkan!', 'success');
+      }
+
+      if (onSaved) onSaved();
+      return true;
+    }
+  });
+}

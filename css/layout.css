@@ -1,0 +1,498 @@
+/* Layout Shell: Full-Screen Responsive Sidebar, Topbar, & Main Content (PC, Tablet, Mobile) */
+
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  width: 100%;
+  background: var(--bg-app);
+}
+
+/* Mobile Sidebar Backdrop */
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 35;
+}
+
+.sidebar-backdrop.show {
+  display: block;
+}
+
+/* Sidebar — Royal Blue Gradient persis Gambar Referensi */
+.sidebar {
+  width: 242px;
+  background: linear-gradient(180deg, #1d56d8 0%, #1746b8 100%);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 40;
+  box-shadow: 4px 0 20px rgba(23, 70, 184, 0.14);
+  transition: width 0.22s ease, transform 0.25s ease;
+}
+
+.sidebar-brand {
+  padding: 18px 16px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.brand-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.brand-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.brand-info h1 {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+
+.sidebar-collapse-btn {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.75);
+  cursor: pointer;
+  padding: 5px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.sidebar-collapse-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.sidebar-nav {
+  padding: 10px 12px 14px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.nav-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.58);
+  padding: 12px 12px 5px;
+}
+
+.nav-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 8px 6px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.88);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  transition: all 0.16s ease;
+}
+
+.nav-item-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.nav-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-item:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+/* Active Menu Item: Pill Putih dengan Teks Biru persis Gambar */
+.nav-item.active {
+  background: #ffffff;
+  color: #1d4ed8;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+
+.nav-badge {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.nav-item.active .nav-badge {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+/* Kartu Kutipan Kepala Pondok Pesantren Nurul Jadid di Sidebar */
+.sidebar-quote-card {
+  margin-top: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 13px;
+  padding: 14px 14px;
+  color: #ffffff;
+}
+
+.quote-mark {
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 800;
+  color: #fbbf24;
+  margin-bottom: 4px;
+}
+
+.quote-text {
+  font-size: 11px;
+  line-height: 1.55;
+  font-style: italic;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  text-align: justify;
+}
+
+.quote-author {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 11px;
+}
+
+.quote-author-bar {
+  width: 3px;
+  height: 24px;
+  border-radius: 99px;
+  background: #fbbf24;
+  flex-shrink: 0;
+}
+
+.quote-author-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+}
+
+.quote-author-sub {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.sidebar-footer {
+  padding: 12px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  text-align: center;
+}
+
+.sidebar-copyright {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+/* Mode Sidebar Collapsed di Desktop */
+.app-shell.sidebar-collapsed .sidebar {
+  width: 68px;
+}
+.app-shell.sidebar-collapsed .brand-info,
+.app-shell.sidebar-collapsed .nav-text,
+.app-shell.sidebar-collapsed .nav-badge,
+.app-shell.sidebar-collapsed .nav-section-label,
+.app-shell.sidebar-collapsed .sidebar-quote-card,
+.app-shell.sidebar-collapsed .sidebar-copyright {
+  display: none;
+}
+.app-shell.sidebar-collapsed .sidebar-collapse-btn svg {
+  transform: rotate(180deg);
+}
+.app-shell.sidebar-collapsed .nav-item {
+  justify-content: center;
+  padding: 10px;
+}
+.app-shell.sidebar-collapsed .main-wrapper {
+  margin-left: 68px;
+}
+
+/* Main Area — Full Width Pas ke Layar (Termasuk Layar 27 Inch+) */
+.main-wrapper {
+  flex: 1;
+  margin-left: 242px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: calc(100% - 242px);
+  max-width: none;
+  overflow-x: hidden;
+  transition: margin-left 0.22s ease, width 0.22s ease;
+}
+
+.app-shell.sidebar-collapsed .main-wrapper {
+  margin-left: 68px;
+  width: calc(100% - 68px);
+}
+
+/* Topbar Compact & Responsif */
+.topbar {
+  min-height: 58px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border-color);
+  padding: 8px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  gap: 12px;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mobile-menu-btn {
+  display: none;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 7px;
+  cursor: pointer;
+  color: var(--slate-700);
+  flex-shrink: 0;
+}
+
+.page-heading {
+  min-width: 0;
+}
+
+.page-heading h2 {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--slate-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-heading p {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Main Content Container — Full Width Pas ke Layar (Tanpa Ruang Kosong Berlebih) */
+.main-content {
+  padding: 16px 20px 36px;
+  max-width: 100%;
+  width: 100%;
+  margin: 0;
+}
+
+/* Mode Gelap (Dark Mode) */
+body.dark-mode {
+  --bg-app: #0b1120;
+  --bg-surface: #1e293b;
+  --text-main: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --border-color: #334155;
+  --slate-50: #0f172a;
+  --slate-100: #1e293b;
+  --slate-200: #334155;
+  --slate-700: #e2e8f0;
+  --slate-800: #f1f5f9;
+  --slate-900: #ffffff;
+}
+
+body.dark-mode .topbar,
+body.dark-mode .top-filter-card,
+body.dark-mode .surface-card,
+body.dark-mode .kal-summary-card,
+body.dark-mode .kal-day-cell,
+body.dark-mode .form-control {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+/* Mobile Bottom Navigation Bar (Icon Bulat Masing-Masing Menu) */
+.mobile-bottom-bar {
+  display: none;
+}
+
+/* Responsiveness: Tablet & Mobile */
+@media (max-width: 1024px) {
+  .sidebar {
+    transform: translateX(-100%);
+    width: 256px !important;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  .sidebar-collapse-btn {
+    display: none;
+  }
+  .main-wrapper,
+  .app-shell.sidebar-collapsed .main-wrapper {
+    margin-left: 0;
+    width: 100%;
+  }
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+  .topbar {
+    padding: 8px 14px;
+  }
+  .main-content {
+    padding: 14px 14px 32px;
+  }
+}
+
+@media (max-width: 768px) {
+  .mobile-menu-btn {
+    display: none;
+  }
+  .mobile-bottom-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--slate-200);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.08);
+  }
+  .mobile-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: none;
+    background: transparent;
+    color: var(--slate-500);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 4px;
+    min-width: 50px;
+    transition: all 0.15s ease;
+  }
+  .mobile-nav-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--slate-100);
+    color: var(--slate-600);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.18s ease;
+  }
+  .mobile-nav-item.active {
+    color: #1d4ed8;
+    font-weight: 700;
+  }
+  .mobile-nav-item.active .mobile-nav-icon {
+    background: linear-gradient(135deg, #1d56d8 0%, #2563eb 100%);
+    color: #ffffff;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.35);
+    transform: translateY(-2px);
+  }
+  body.dark-mode .mobile-bottom-bar {
+    background: rgba(15, 23, 42, 0.96);
+    border-top-color: #334155;
+  }
+  body.dark-mode .mobile-nav-icon {
+    background: #1e293b;
+    color: #cbd5e1;
+  }
+  .page-heading p {
+    display: none;
+  }
+  .page-heading h2 {
+    font-size: 14px;
+  }
+  .sync-pill span#sync-status-text {
+    display: none;
+  }
+  .sync-pill {
+    padding: 6px 8px;
+  }
+  .btn-text-responsive {
+    display: none;
+  }
+  .main-content {
+    padding: 12px 10px 88px;
+  }
+}
