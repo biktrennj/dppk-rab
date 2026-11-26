@@ -5,17 +5,17 @@
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202705';
-import { renderDashboardView } from './features/dashboardView.js?v=202708';
-import { renderDppkView } from './features/dppkView.js?v=202705';
-import { renderRabView } from './features/rabView.js?v=202705';
-import { renderKalenderView } from './features/kalenderView.js?v=202705';
-import { renderMasterDataView } from './features/masterDataView.js?v=202705';
-import { renderUsersView } from './features/usersView.js?v=202705';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202705';
-import { renderLoginPage } from './features/loginView.js?v=202705';
-import { pullFromGoogleSheets, pushToGoogleSheets } from './services/googleSheetsService.js?v=202705';
-import { showToast } from './components/toast.js?v=202705';
+import { store } from './state/store.js?v=202709';
+import { renderDashboardView } from './features/dashboardView.js?v=202709';
+import { renderDppkView } from './features/dppkView.js?v=202709';
+import { renderRabView } from './features/rabView.js?v=202709';
+import { renderKalenderView } from './features/kalenderView.js?v=202709';
+import { renderMasterDataView } from './features/masterDataView.js?v=202709';
+import { renderUsersView } from './features/usersView.js?v=202709';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202709';
+import { renderLoginPage } from './features/loginView.js?v=202709';
+import { pullFromGoogleSheets, pushToGoogleSheets } from './services/googleSheetsService.js?v=202709';
+import { showToast } from './components/toast.js?v=202709';
 
 const TAB_META = {
   dashboard: {
@@ -280,13 +280,22 @@ function initApp() {
   // Render halaman pertama (atau tampilkan halaman Login jika belum masuk)
   navigateToTab('dashboard');
 
-  // Auto-pull dari Google Apps Script saat pertama kali dibuka jika URL sudah terpasang
+  // Sinkronisasi awal saat pertama kali dibuka jika URL Apps Script sudah terpasang:
+  // Jika ada perubahan lokal yang belum tersimpan (unsynced), kirim (push) ke Google Sheets terlebih dahulu agar tidak tertimpa data lama.
   if (store.settings.gasWebAppUrl) {
-    pullFromGoogleSheets()
-      .then(() => {
-        renderActiveTab();
-      })
-      .catch(() => {});
+    if (store.settings.lastSyncStatus === 'unsynced') {
+      pushToGoogleSheets()
+        .then(() => {
+          updateShellBadgesAndSyncStatus();
+        })
+        .catch(() => {});
+    } else {
+      pullFromGoogleSheets()
+        .then(() => {
+          renderActiveTab();
+        })
+        .catch(() => {});
+    }
   }
 }
 

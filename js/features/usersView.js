@@ -6,10 +6,23 @@
  * - Dilengkapi 3 Kartu Shape KPI (Total Users, Kategori Admin, Kategori Reader) & Filter
  */
 
-import { store } from '../state/store.js?v=202705';
-import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202705';
-import { openModal } from '../components/modal.js?v=202705';
-import { showToast } from '../components/toast.js?v=202705';
+import { store } from '../state/store.js?v=202709';
+import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202709';
+import { openModal } from '../components/modal.js?v=202709';
+import { showToast } from '../components/toast.js?v=202709';
+import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202709';
+
+function autoSyncUsersToCloud() {
+  if (store.settings.gasWebAppUrl) {
+    pushToGoogleSheets()
+      .then(() => {
+        showToast('Perubahan Users otomatis tersimpan ke Google Sheets!', 'success', 2400);
+      })
+      .catch((err) => {
+        console.warn('Auto-sync users ke Google Sheet tertunda:', err);
+      });
+  }
+}
 
 let usersFilterState = {
   search: '',
@@ -245,6 +258,7 @@ export function renderUsersView(container) {
           store.deleteUser(uid);
           showToast('User berhasil dihapus!', 'info');
           renderUsersView(container);
+          autoSyncUsersToCloud();
         } catch (err) {
           showToast(err.message, 'error');
         }
@@ -331,6 +345,7 @@ function openUserModal(existingUser = null, onSaved) {
           showToast('User baru berhasil ditambahkan!', 'success');
         }
         if (onSaved) onSaved();
+        autoSyncUsersToCloud();
         return true;
       } catch (err) {
         showToast(err.message, 'error');

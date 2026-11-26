@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202705';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202705';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202705';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202709';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202709';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202709';
 
 class Store {
   constructor() {
@@ -25,7 +25,36 @@ class Store {
     this.currentUser = this.loadAuthSession();
   }
 
+  loadUsersFromStorage() {
+    try {
+      const rawUsers = localStorage.getItem(APP_CONFIG.storageKeys.users);
+      if (rawUsers) {
+        const parsed = JSON.parse(rawUsers);
+        if (parsed && Array.isArray(parsed.users) && parsed.users.length > 0) {
+          return {
+            users: parsed.users,
+            usersUpdatedAt: Number(parsed.usersUpdatedAt) || 0
+          };
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  saveUsersToStorage(usersList, updatedAt = Date.now()) {
+    try {
+      localStorage.setItem(
+        APP_CONFIG.storageKeys.users,
+        JSON.stringify({
+          users: usersList,
+          usersUpdatedAt: updatedAt
+        })
+      );
+    } catch (e) {}
+  }
+
   loadState() {
+    const dedicatedUsers = this.loadUsersFromStorage();
     try {
       const saved = localStorage.getItem(APP_CONFIG.storageKeys.state);
       if (saved) {
@@ -33,8 +62,12 @@ class Store {
         if (parsed && Array.isArray(parsed.programs) && Array.isArray(parsed.kegiatans)) {
           parsed.master = parsed.master || {};
           parsed.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
-          if (!Array.isArray(parsed.master.users) || parsed.master.users.length === 0) {
+          if (dedicatedUsers && dedicatedUsers.users.length > 0) {
+            parsed.master.users = dedicatedUsers.users;
+            parsed.master.usersUpdatedAt = dedicatedUsers.usersUpdatedAt;
+          } else if (!Array.isArray(parsed.master.users) || parsed.master.users.length === 0) {
             parsed.master.users = JSON.parse(JSON.stringify(DEFAULT_USERS_LIST));
+            parsed.master.usersUpdatedAt = 0;
           }
           return parsed;
         }
@@ -42,7 +75,12 @@ class Store {
     } catch (e) {
       console.warn('Gagal memuat state dari localStorage, menggunakan seed data:', e);
     }
-    return JSON.parse(JSON.stringify(INITIAL_SEED_DATA));
+    const seed = JSON.parse(JSON.stringify(INITIAL_SEED_DATA));
+    if (dedicatedUsers && dedicatedUsers.users.length > 0) {
+      seed.master.users = dedicatedUsers.users;
+      seed.master.usersUpdatedAt = dedicatedUsers.usersUpdatedAt;
+    }
+    return seed;
   }
 
   loadAuthSession() {
@@ -176,9 +214,21 @@ class Store {
   replaceStateFromCloud(newState) {
     newState.master = newState.master || {};
     newState.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
-    if (!Array.isArray(newState.master.users) || newState.master.users.length === 0) {
-      newState.master.users = this.getUsers();
+
+    const localUsersObj = this.loadUsersFromStorage();
+    const localUsers = localUsersObj ? localUsersObj.users : this.getUsers();
+    const localUpdatedAt = localUsersObj ? localUsersObj.usersUpdatedAt : (Number(this.state.master?.usersUpdatedAt) || 0);
+    const cloudUsers = Array.isArray(newState.master.users) ? newState.master.users : [];
+    const cloudUpdatedAt = Number(newState.master.usersUpdatedAt) || 0;
+
+    // Jangan pernah menimpa perubahan Users lokal yang lebih baru dengan data lama dari Cloud
+    if (cloudUsers.length === 0 || localUpdatedAt > cloudUpdatedAt) {
+      newState.master.users = localUsers;
+      newState.master.usersUpdatedAt = localUpdatedAt;
+    } else {
+      this.saveUsersToStorage(cloudUsers, cloudUpdatedAt);
     }
+
     this.state = newState;
     this.settings.lastSyncAt = new Date().toISOString();
     this.settings.lastSyncStatus = 'synced';
@@ -193,9 +243,22 @@ class Store {
   getUsers() {
     this.state.master = this.state.master || {};
     if (!Array.isArray(this.state.master.users) || this.state.master.users.length === 0) {
-      this.state.master.users = JSON.parse(JSON.stringify(DEFAULT_USERS_LIST));
+      const dedicated = this.loadUsersFromStorage();
+      if (dedicated && dedicated.users.length > 0) {
+        this.state.master.users = dedicated.users;
+        this.state.master.usersUpdatedAt = dedicated.usersUpdatedAt;
+      } else {
+        this.state.master.users = JSON.parse(JSON.stringify(DEFAULT_USERS_LIST));
+      }
     }
     return this.state.master.users;
+  }
+
+  persistUsersChange() {
+    const now = Date.now();
+    this.state.master.usersUpdatedAt = now;
+    this.saveUsersToStorage(this.state.master.users, now);
+    this.saveState(true);
   }
 
   addUser({ namaLengkap, username, password, role }) {
@@ -210,11 +273,11 @@ class Store {
       namaLengkap: String(namaLengkap || '').trim() || cleanUsername,
       username: cleanUsername,
       password: String(password || '').trim(),
-      role: role === 'admin' ? 'admin' : 'reader',
+      role: String(role || '').toLowerCase() === 'admin' ? 'admin' : 'reader',
       createdAt: new Date().toISOString().slice(0, 10)
     };
     users.push(newUser);
-    this.saveState();
+    this.persistUsersChange();
     return newUser;
   }
 
@@ -226,12 +289,12 @@ class Store {
     if (users.some(u => u.id !== id && u.username.toLowerCase() === cleanUsername.toLowerCase())) {
       throw new Error(`Username "${cleanUsername}" sudah digunakan oleh user lain!`);
     }
-    const nextRole = role === 'admin' ? 'admin' : 'reader';
+    const nextRole = String(role || '').toLowerCase() === 'admin' ? 'admin' : 'reader';
     // Cegah mengubah satu-satunya admin menjadi reader
     if (users[idx].role === 'admin' && nextRole !== 'admin') {
       const adminCount = users.filter(u => u.role === 'admin').length;
       if (adminCount <= 1) {
-        throw new Error('Tidak dapat mengubah role: minimal harus ada 1 user kategori Admin!');
+        throw new Error('Minimal harus ada 1 user kategori Admin! Tambahkan Admin lain terlebih dahulu sebelum mengubah akun ini menjadi Reader.');
       }
     }
     users[idx] = {
@@ -244,7 +307,7 @@ class Store {
     if (this.currentUser && this.currentUser.id === id) {
       this.saveAuthSession(users[idx]);
     }
-    this.saveState();
+    this.persistUsersChange();
     return users[idx];
   }
 
@@ -259,7 +322,7 @@ class Store {
       }
     }
     this.state.master.users = users.filter(u => u.id !== id);
-    this.saveState();
+    this.persistUsersChange();
   }
 
   // ============================================================================

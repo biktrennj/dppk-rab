@@ -3,8 +3,8 @@
  * Menampilkan halaman login penuh layar (full-screen) sebelum pengguna masuk ke aplikasi.
  */
 
-import { store } from '../state/store.js?v=202705';
-import { showToast } from '../components/toast.js?v=202705';
+import { store } from '../state/store.js?v=202709';
+import { showToast } from '../components/toast.js?v=202709';
 
 export function renderLoginPage(onLoginSuccess) {
   let overlay = document.getElementById('login-page-overlay');
