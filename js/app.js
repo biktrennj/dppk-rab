@@ -5,17 +5,17 @@
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202713';
-import { renderDashboardView } from './features/dashboardView.js?v=202713';
-import { renderDppkView } from './features/dppkView.js?v=202713';
-import { renderRabView } from './features/rabView.js?v=202713';
-import { renderKalenderView } from './features/kalenderView.js?v=202713';
-import { renderMasterDataView } from './features/masterDataView.js?v=202713';
-import { renderUsersView } from './features/usersView.js?v=202713';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202713';
-import { renderLoginPage } from './features/loginView.js?v=202713';
-import { pullFromGoogleSheets, pushToGoogleSheets } from './services/googleSheetsService.js?v=202713';
-import { showToast } from './components/toast.js?v=202713';
+import { store } from './state/store.js?v=202714';
+import { renderDashboardView } from './features/dashboardView.js?v=202714';
+import { renderDppkView } from './features/dppkView.js?v=202714';
+import { renderRabView } from './features/rabView.js?v=202714';
+import { renderKalenderView } from './features/kalenderView.js?v=202714';
+import { renderMasterDataView } from './features/masterDataView.js?v=202714';
+import { renderUsersView } from './features/usersView.js?v=202714';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202714';
+import { renderLoginPage } from './features/loginView.js?v=202714';
+import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202714';
+import { showToast } from './components/toast.js?v=202714';
 
 const TAB_META = {
   dashboard: {
@@ -173,15 +173,15 @@ function updateShellBadgesAndSyncStatus() {
   pill.className = `sync-pill status-${status}`;
 
   if (status === 'synced') {
-    text.textContent = 'Tersinkron dengan Google Sheet';
+    text.textContent = 'Tersinkron Otomatis ke Sheet';
   } else if (status === 'syncing') {
-    text.textContent = 'Menyinkronkan...';
+    text.textContent = 'Menyimpan Otomatis ke Sheet...';
   } else if (status === 'unsynced') {
-    text.textContent = 'Ada Perubahan Belum Disimpan';
+    text.textContent = 'Menyiapkan Simpan Otomatis...';
   } else if (status === 'error') {
-    text.textContent = 'Gagal Sinkron (Cek Koneksi)';
+    text.textContent = 'Gagal Sinkron (Klik Simpan Sheet)';
   } else {
-    text.textContent = store.settings.gasWebAppUrl ? 'Terhubung ke Apps Script' : 'Mode Lokal & Sheet';
+    text.textContent = store.settings.gasWebAppUrl ? 'Auto-Sync Google Sheet Aktif' : 'Mode Lokal & Sheet';
   }
 }
 
@@ -272,9 +272,12 @@ function initApp() {
     }
   });
 
-  // Subscribe ke perubahan store untuk memperbarui badge & indikator status
-  store.subscribe(() => {
+  // Subscribe ke perubahan store untuk memperbarui badge & memicu Auto-Sync ke Google Sheets
+  store.subscribe((_state, settings) => {
     updateShellBadgesAndSyncStatus();
+    if (settings.lastSyncStatus === 'unsynced' && settings.gasWebAppUrl && store.isAdmin()) {
+      scheduleAutoPushToGoogleSheets(900);
+    }
   });
 
   // Render halaman pertama (atau tampilkan halaman Login jika belum masuk)

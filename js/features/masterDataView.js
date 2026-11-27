@@ -8,11 +8,11 @@
  *    - Tambah (+ Add), Ubah (Edit), & Hapus (Remove) Item Katalog (khusus Admin)
  */
 
-import { store } from '../state/store.js?v=202713';
-import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202713';
-import { openModal } from '../components/modal.js?v=202713';
-import { showToast } from '../components/toast.js?v=202713';
-import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202713';
+import { store } from '../state/store.js?v=202714';
+import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202714';
+import { openModal } from '../components/modal.js?v=202714';
+import { showToast } from '../components/toast.js?v=202714';
+import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202714';
 
 let masterKatalogState = {
   search: '',
@@ -22,15 +22,7 @@ let masterKatalogState = {
 };
 
 function autoSyncKatalogToCloud() {
-  if (store.settings.gasWebAppUrl && store.isAdmin()) {
-    pushToGoogleSheets()
-      .then(() => {
-        showToast('Perubahan Master Katalog tersinkron ke Google Sheets!', 'success', 2400);
-      })
-      .catch((err) => {
-        console.warn('Auto-sync katalog tertunda:', err);
-      });
-  }
+  // Auto-sync sudah otomatis ditangani oleh store.subscribe -> scheduleAutoPushToGoogleSheets()
 }
 
 export function renderMasterDataView(container) {

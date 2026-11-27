@@ -6,22 +6,14 @@
  * - Dilengkapi 3 Kartu Shape KPI (Total Users, Kategori Admin, Kategori Reader) & Filter
  */
 
-import { store } from '../state/store.js?v=202713';
-import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202713';
-import { openModal } from '../components/modal.js?v=202713';
-import { showToast } from '../components/toast.js?v=202713';
-import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202713';
+import { store } from '../state/store.js?v=202714';
+import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202714';
+import { openModal } from '../components/modal.js?v=202714';
+import { showToast } from '../components/toast.js?v=202714';
+import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202714';
 
 function autoSyncUsersToCloud() {
-  if (store.settings.gasWebAppUrl) {
-    pushToGoogleSheets()
-      .then(() => {
-        showToast('Perubahan Users otomatis tersimpan ke Google Sheets!', 'success', 2400);
-      })
-      .catch((err) => {
-        console.warn('Auto-sync users ke Google Sheet tertunda:', err);
-      });
-  }
+  // Auto-sync sudah otomatis ditangani oleh store.subscribe -> scheduleAutoPushToGoogleSheets()
 }
 
 let usersFilterState = {

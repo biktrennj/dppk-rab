@@ -10,9 +10,9 @@
  * langsung di Google Spreadsheet terbaca 100% ke dalam aplikasi.
  */
 
-import { store } from '../state/store.js?v=202713';
-import { INITIAL_SEED_DATA } from '../config/constants.js?v=202713';
-import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202713';
+import { store } from '../state/store.js?v=202714';
+import { INITIAL_SEED_DATA } from '../config/constants.js?v=202714';
+import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202714';
 
 /**
  * Mengambil data dari Google Sheets:
@@ -108,8 +108,41 @@ export async function pullFromGoogleSheets() {
   }
 }
 
+let isPushInFlight = false;
+let hasPendingPushAfterFlight = false;
+let autoPushTimer = null;
+
+/**
+ * Menjadwalkan penyimpanan otomatis (Auto-Sync Debounced Queue) ke Google Sheets
+ * setiap kali ada perubahan pada DPPK, RAB, Users, maupun Katalog.
+ * - Menggunakan jeda debounce (900ms) agar perubahan beruntun digabung dalam 1 kali kirim.
+ * - Menggunakan antrean Single-Flight agar tidak pernah bentrok di LockService Google Apps Script.
+ */
+export function scheduleAutoPushToGoogleSheets(delayMs = 900, onComplete) {
+  const { gasWebAppUrl } = store.settings;
+  if (!gasWebAppUrl || !gasWebAppUrl.trim().startsWith('https://script.google.com')) return;
+  if (store.isLoggedIn() && !store.isAdmin()) return;
+
+  if (autoPushTimer) {
+    clearTimeout(autoPushTimer);
+  }
+
+  autoPushTimer = setTimeout(async () => {
+    autoPushTimer = null;
+    if (store.settings.lastSyncStatus !== 'unsynced' && !hasPendingPushAfterFlight) return;
+    try {
+      const res = await pushToGoogleSheets();
+      if (typeof onComplete === 'function') onComplete(null, res);
+    } catch (err) {
+      if (typeof onComplete === 'function') onComplete(err, null);
+    }
+  }, delayMs);
+}
+
 /**
  * Menyimpan seluruh perubahan DPPK & RAB dari website ke Google Sheets (Multi-User Write)
+ * Dilengkapi Single-Flight Queue: jika ada perubahan baru saat proses simpan sedang berjalan,
+ * otomatis melakukan 1 kali simpan susulan begitu proses pertama selesai.
  */
 export async function pushToGoogleSheets() {
   const { gasWebAppUrl } = store.settings;
@@ -117,39 +150,57 @@ export async function pushToGoogleSheets() {
     throw new Error('URL Web App Google Apps Script belum dipasang. Buka menu "Pengaturan" untuk menyalin script 1-klik.');
   }
 
+  if (autoPushTimer) {
+    clearTimeout(autoPushTimer);
+    autoPushTimer = null;
+  }
+
+  if (isPushInFlight) {
+    hasPendingPushAfterFlight = true;
+    return { status: 'queued', message: 'Perubahan masuk antrean simpan otomatis...' };
+  }
+
+  isPushInFlight = true;
   store.settings.lastSyncStatus = 'syncing';
   store.saveSettings();
 
   try {
-    const payload = {
-      action: 'saveAll',
-      data: store.buildSheetExportPayload()
-    };
+    let lastResult = null;
+    do {
+      hasPendingPushAfterFlight = false;
+      const payload = {
+        action: 'saveAll',
+        data: store.buildSheetExportPayload()
+      };
 
-    // Gunakan Content-Type text/plain;charset=utf-8 agar tidak terkena blokir CORS preflight (OPTIONS) oleh Google Apps Script
-    const response = await fetch(gasWebAppUrl.trim(), {
-      method: 'POST',
-      redirect: 'follow',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8'
-      },
-      body: JSON.stringify(payload)
-    });
+      // Gunakan Content-Type text/plain;charset=utf-8 agar tidak terkena blokir CORS preflight (OPTIONS) oleh Google Apps Script
+      const response = await fetch(gasWebAppUrl.trim(), {
+        method: 'POST',
+        redirect: 'follow',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8'
+        },
+        body: JSON.stringify(payload)
+      });
 
-    const result = await response.json();
-    if (result.status !== 'ok') {
-      throw new Error(result.message || 'Gagal menyimpan ke Google Sheets');
-    }
+      const result = await response.json();
+      if (result.status !== 'ok') {
+        throw new Error(result.message || 'Gagal menyimpan ke Google Sheets');
+      }
+      lastResult = result;
+    } while (hasPendingPushAfterFlight);
 
-    store.settings.lastSyncAt = result.updatedAt || new Date().toISOString();
+    store.settings.lastSyncAt = (lastResult && lastResult.updatedAt) || new Date().toISOString();
     store.settings.lastSyncStatus = 'synced';
     store.saveSettings();
 
-    return result;
+    return lastResult;
   } catch (err) {
     store.settings.lastSyncStatus = 'error';
     store.saveSettings();
     throw err;
+  } finally {
+    isPushInFlight = false;
   }
 }
 
