@@ -7,9 +7,9 @@
 
 import { store } from './state/store.js?v=202714';
 import { renderDashboardView } from './features/dashboardView.js?v=202714';
-import { renderDppkView } from './features/dppkView.js?v=202714';
-import { renderRabView } from './features/rabView.js?v=202714';
-import { renderKalenderView } from './features/kalenderView.js?v=202714';
+import { renderDppkView } from './features/dppkView.js?v=202715';
+import { renderRabView } from './features/rabView.js?v=202715';
+import { renderKalenderView } from './features/kalenderView.js?v=202715';
 import { renderMasterDataView } from './features/masterDataView.js?v=202714';
 import { renderUsersView } from './features/usersView.js?v=202714';
 import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202714';

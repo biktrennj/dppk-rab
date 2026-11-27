@@ -151,11 +151,19 @@ export function renderDppkView(container, navigateToTab) {
   const allDisplayedKegs = programEntries.flatMap(entry => entry.kegiatans);
   const hasAnyIndikator = allDisplayedKegs.some(k => String(k.indikator || '').trim().length > 0);
   const hasAnySasaran = allDisplayedKegs.some(k => String(k.sasaran || '').trim().length > 0);
+  const hasActiveFilter = Boolean(
+    filterState.search.trim() ||
+    filterState.satker ||
+    filterState.subSatker ||
+    filterState.kepengurusan ||
+    filterState.bulan ||
+    filterState.anggaran
+  );
 
   container.innerHTML = `
     <!-- TOP FILTER CARD (6 FILTER SESUAI DESAIN GAMBAR) -->
     <div class="top-filter-card">
-      <div class="top-filter-grid">
+      <div class="top-filter-grid ${hasActiveFilter ? 'has-reset-btn' : ''}">
         <!-- 1. Cari data... -->
         <div class="filter-input-wrap">
           <span class="filter-input-icon">
@@ -226,6 +234,13 @@ export function renderDppkView(container, navigateToTab) {
             <option value="Non Anggaran" ${filterState.anggaran === 'Non Anggaran' ? 'selected' : ''}>Non Anggaran</option>
           </select>
         </div>
+
+        ${hasActiveFilter ? `
+          <button type="button" class="btn-filter-reset" id="dppk-filter-reset" title="Reset semua filter">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>Reset</span>
+          </button>
+        ` : ''}
       </div>
     </div>
 
@@ -357,6 +372,16 @@ export function renderDppkView(container, navigateToTab) {
 
   container.querySelector('#dppk-filter-anggaran')?.addEventListener('change', (e) => {
     filterState.anggaran = e.target.value;
+    renderDppkView(container, navigateToTab);
+  });
+
+  container.querySelector('#dppk-filter-reset')?.addEventListener('click', () => {
+    filterState.search = '';
+    filterState.satker = '';
+    filterState.subSatker = '';
+    filterState.kepengurusan = '';
+    filterState.bulan = '';
+    filterState.anggaran = '';
     renderDppkView(container, navigateToTab);
   });
 

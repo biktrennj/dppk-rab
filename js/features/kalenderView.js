@@ -194,10 +194,19 @@ export function renderKalenderView(container, navigateToTab) {
         : `Daftar Kegiatan - ${monthName} ${yearStr}`)
     : `Daftar Kegiatan - Tahun ${yearStr}`;
 
+  const hasActiveFilter = Boolean(
+    kalenderState.search.trim() ||
+    kalenderState.satker ||
+    kalenderState.subSatker ||
+    kalenderState.kepengurusan ||
+    kalenderState.anggaran ||
+    kalenderState.selectedDateIso
+  );
+
   container.innerHTML = `
     <!-- 1. BARIS FILTER ATAS (5 KOLOM PERSIS GAMBAR KALENDER KERJA) -->
     <div class="top-filter-card">
-      <div class="top-filter-grid kalender-filter-grid">
+      <div class="top-filter-grid kalender-filter-grid ${hasActiveFilter ? 'has-reset-btn' : ''}">
         <!-- Cari data... -->
         <div class="filter-input-wrap">
           <span class="filter-input-icon">
@@ -257,6 +266,13 @@ export function renderKalenderView(container, navigateToTab) {
             <option value="Non Anggaran" ${kalenderState.anggaran === 'Non Anggaran' ? 'selected' : ''}>Non Anggaran</option>
           </select>
         </div>
+
+        ${hasActiveFilter ? `
+          <button type="button" class="btn-filter-reset" id="kal-filter-reset" title="Reset semua filter">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>Reset</span>
+          </button>
+        ` : ''}
       </div>
     </div>
 
@@ -542,6 +558,17 @@ function bindKalenderEvents(container, navigateToTab) {
   // Filter Anggaran
   container.querySelector('#kal-filter-anggaran')?.addEventListener('change', (e) => {
     kalenderState.anggaran = e.target.value;
+    renderKalenderView(container, navigateToTab);
+  });
+
+  // Reset Semua Filter Kalender Kerja
+  container.querySelector('#kal-filter-reset')?.addEventListener('click', () => {
+    kalenderState.search = '';
+    kalenderState.satker = '';
+    kalenderState.subSatker = '';
+    kalenderState.kepengurusan = '';
+    kalenderState.anggaran = '';
+    kalenderState.selectedDateIso = '';
     renderKalenderView(container, navigateToTab);
   });
 
