@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202712';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202712';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202712';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202713';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202713';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202713';
 
 class Store {
   constructor() {
@@ -753,12 +753,77 @@ class Store {
     return newKeg;
   }
 
-  updateKegiatan(id, { programId, satker, subSatker, kode, nama, indikator, sasaran, tanggalList }) {
+  updateKegiatan(id, { programId, satker, subSatker, kode, nama, indikator, sasaran, tanggalList, dateEntries }) {
     const idx = this.state.kegiatans.findIndex(k => k.id === id);
     if (idx === -1) return null;
     const oldKeg = this.state.kegiatans[idx];
+    const oldDates = Array.isArray(oldKeg.tanggalList) ? [...oldKeg.tanggalList] : [];
     const prog = this.state.programs.find(p => p.id === (programId || oldKeg.programId));
-    const sortedDates = Array.isArray(tanggalList) ? [...new Set(tanggalList)].sort() : oldKeg.tanggalList;
+    const sortedDates = Array.isArray(tanggalList) ? [...new Set(tanggalList)].sort() : oldDates;
+
+    // Peta relasi tanggal baru -> tanggal lama (origDate) untuk membedakan:
+    // 1. Mengedit tanggal yang sudah ada (origDate !== null -> warisi status centang & kuantitas RAB lama)
+    // 2. Menambah tanggal baru (origDate === null -> otomatis non-aktif / enabled: false pada RAB lama)
+    const editedFromMap = new Map();
+    const explicitlyAddedDates = new Set();
+
+    if (Array.isArray(dateEntries) && dateEntries.length > 0) {
+      for (const entry of dateEntries) {
+        if (!entry || !entry.date) continue;
+        if (entry.origDate) {
+          editedFromMap.set(entry.date, entry.origDate);
+        } else {
+          explicitlyAddedDates.add(entry.date);
+        }
+      }
+    } else {
+      // Fallback jika dateEntries tidak dikirim: pasangkan tanggal lama yang berubah 1-ke-1
+      const keptSet = new Set(sortedDates.filter(d => oldDates.includes(d)));
+      const removedOld = oldDates.filter(d => !keptSet.has(d));
+      const changedNew = sortedDates.filter(d => !keptSet.has(d));
+      for (const d of keptSet) {
+        editedFromMap.set(d, d);
+      }
+      const pairCount = Math.min(removedOld.length, changedNew.length);
+      for (let i = 0; i < pairCount; i++) {
+        editedFromMap.set(changedNew[i], removedOld[i]);
+      }
+    }
+
+    this.state.rabItems.forEach(rab => {
+      if (rab.kegiatanId === id) {
+        // Normalkan alokasi lama terhadap oldKeg sebelum tanggal kegiatan diubah
+        const oldAlloc = this.normalizeDateAllocations(rab, oldKeg);
+        const defaultQty = oldAlloc.find(a => a.enabled)?.qty || Number(rab.kuantitasJml) || 1;
+        const oldMap = new Map(oldAlloc.map(a => [a.date, a]));
+
+        rab.dateAllocations = sortedDates.map(d => {
+          // Jika tanggal d berasal dari tanggal lama (baik tidak berubah maupun diedit ke tanggal baru):
+          if (editedFromMap.has(d)) {
+            const origDate = editedFromMap.get(d);
+            if (oldMap.has(origDate)) {
+              const origAlloc = oldMap.get(origDate);
+              return {
+                date: d,
+                enabled: Boolean(origAlloc.enabled),
+                qty: Number(origAlloc.qty) || defaultQty
+              };
+            }
+          }
+          // Jika tidak ditandai sebagai tanggal baru dan ada di oldMap:
+          if (!explicitlyAddedDates.has(d) && oldMap.has(d)) {
+            const existingAlloc = oldMap.get(d);
+            return {
+              date: d,
+              enabled: Boolean(existingAlloc.enabled),
+              qty: Number(existingAlloc.qty) || defaultQty
+            };
+          }
+          // Jika benar-benar tanggal baru yang ditambahkan (+ Tambah Tanggal Ini):
+          return { date: d, enabled: false, qty: defaultQty };
+        });
+      }
+    });
 
     this.state.kegiatans[idx] = {
       ...oldKeg,
@@ -771,20 +836,6 @@ class Store {
       sasaran: sasaran !== undefined ? sasaran : oldKeg.sasaran,
       tanggalList: sortedDates
     };
-
-    // Sinkronkan dateAllocations pada item RAB kegiatan ini apabila ada tanggal yang ditambah/diubah.
-    // Tanggal baru yang ditambahkan otomatis NON-AKTIF (enabled: false) agar frekuensi & anggaran RAB lama tidak bertambah sendiri.
-    this.state.rabItems.forEach(rab => {
-      if (rab.kegiatanId === id) {
-        const oldAlloc = Array.isArray(rab.dateAllocations) ? rab.dateAllocations : [];
-        const defaultQty = oldAlloc.find(a => a.enabled)?.qty || Number(rab.kuantitasJml) || 1;
-        const oldMap = new Map(oldAlloc.map(a => [a.date, a]));
-        rab.dateAllocations = sortedDates.map(d => {
-          if (oldMap.has(d)) return oldMap.get(d);
-          return { date: d, enabled: false, qty: defaultQty };
-        });
-      }
-    });
 
     this.saveState();
     return this.state.kegiatans[idx];

@@ -11,12 +11,12 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202712';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202712';
-import { openModal } from '../components/modal.js?v=202712';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202712';
-import { showToast } from '../components/toast.js?v=202712';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202712';
+import { store } from '../state/store.js?v=202713';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202713';
+import { openModal } from '../components/modal.js?v=202713';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202713';
+import { showToast } from '../components/toast.js?v=202713';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202713';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -778,6 +778,9 @@ function openKegiatanModal(existingKeg = null, defaultProgramId = null, onSaved)
       const indikator = overlay.querySelector('#keg-indikator').value.trim();
       const sasaran = overlay.querySelector('#keg-sasaran').value.trim();
       const tanggalList = datePickerWidget ? datePickerWidget.getDates() : [];
+      const dateEntries = datePickerWidget && typeof datePickerWidget.getDateEntries === 'function'
+        ? datePickerWidget.getDateEntries()
+        : [];
 
       if (!rawNama) {
         showToast('Nama Kegiatan wajib diisi!', 'error');
@@ -792,7 +795,7 @@ function openKegiatanModal(existingKeg = null, defaultProgramId = null, onSaved)
       const fullNama = `${kode}. ${cleanNama}`;
 
       if (existingKeg) {
-        store.updateKegiatan(existingKeg.id, { programId, satker, subSatker, kode, nama: fullNama, indikator, sasaran, tanggalList });
+        store.updateKegiatan(existingKeg.id, { programId, satker, subSatker, kode, nama: fullNama, indikator, sasaran, tanggalList, dateEntries });
         showToast('Kegiatan & jadwal pelaksanaan berhasil diperbarui!', 'success');
       } else {
         store.addKegiatan({ programId, satker, subSatker, kode, nama: fullNama, indikator, sasaran, tanggalList });

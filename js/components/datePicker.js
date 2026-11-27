@@ -9,7 +9,7 @@
  *    dan SETIAP baris tanggal dapat di-EDIT (diubah tanggalnya) maupun di-HAPUS.
  */
 
-import { formatDateIndo } from '../utils/formatters.js?v=202712';
+import { formatDateIndo } from '../utils/formatters.js?v=202713';
 
 // Bulan libur: Maret (3) dan Agustus (8)
 const HOLIDAY_MONTHS = [3, 8];
@@ -51,10 +51,29 @@ function generateRecurringDatesFromStart(startDateIso, mode) {
 }
 
 export function createMultiDatePickerWidget(containerEl, initialDates = [], onChange) {
-  let dates = [...new Set(initialDates)].sort();
-  let currentInputDate = dates[0] || '2027-01-10';
+  const uniqueInitial = [...new Set(initialDates)].sort();
+  // Setiap item menyimpan { date: 'YYYY-MM-DD', origDate: 'YYYY-MM-DD' | null }
+  // - origDate berisi tanggal asli jika tanggal tersebut merupakan tanggal lama (atau hasil edit tanggal lama)
+  // - origDate bernilai null jika tanggal tersebut benar-benar baru ditambahkan (+ Tambah Tanggal Ini)
+  let dateEntries = uniqueInitial.map(d => ({ date: d, origDate: d }));
+  let currentInputDate = dateEntries[0]?.date || '2027-01-10';
+
+  function sortAndDedupeEntries() {
+    dateEntries.sort((a, b) => a.date.localeCompare(b.date));
+    const seen = new Set();
+    dateEntries = dateEntries.filter(entry => {
+      if (seen.has(entry.date)) return false;
+      seen.add(entry.date);
+      return true;
+    });
+  }
+
+  function getDatesArray() {
+    return dateEntries.map(e => e.date);
+  }
 
   function render() {
+    const dates = getDatesArray();
     containerEl.innerHTML = `
       <div class="datekeeper-box">
         <div class="form-grid" style="gap:10px; margin-bottom:10px;">
@@ -164,9 +183,10 @@ export function createMultiDatePickerWidget(containerEl, initialDates = [], onCh
       const val = inputEl.value;
       if (val) {
         currentInputDate = val;
-        if (!dates.includes(val)) {
-          dates.push(val);
-          dates.sort();
+        if (!dateEntries.some(e => e.date === val)) {
+          // Tanggal baru ditambahkan -> origDate: null agar di RAB lama otomatis non-aktif (enabled: false)
+          dateEntries.push({ date: val, origDate: null });
+          sortAndDedupeEntries();
           notifyChange();
           render();
         }
@@ -180,8 +200,15 @@ export function createMultiDatePickerWidget(containerEl, initialDates = [], onCh
         const startVal = inputEl.value || currentInputDate || '2027-01-10';
         currentInputDate = startVal;
 
-        const generated = generateRecurringDatesFromStart(startVal, mode);
-        dates = [...new Set(generated)].sort();
+        const generated = [...new Set(generateRecurringDatesFromStart(startVal, mode))].sort();
+        const prevOrigList = dateEntries.map(e => e.origDate).filter(Boolean);
+        dateEntries = generated.map((d, idx) => ({
+          date: d,
+          origDate: prevOrigList.includes(d)
+            ? d
+            : (idx < prevOrigList.length ? prevOrigList[idx] : null)
+        }));
+        sortAndDedupeEntries();
         notifyChange();
         render();
       });
@@ -189,20 +216,23 @@ export function createMultiDatePickerWidget(containerEl, initialDates = [], onCh
 
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
-        dates = [];
+        dateEntries = [];
         notifyChange();
         render();
       });
     }
 
-    // Edit tanggal langsung pada baris ke-i
+    // Edit tanggal langsung pada baris ke-i (Mempertahankan origDate agar centang & kuantitas RAB tetap terjaga!)
     containerEl.querySelectorAll('[data-edit-index]').forEach(rowInput => {
       rowInput.addEventListener('change', (e) => {
         const idx = parseInt(rowInput.getAttribute('data-edit-index'), 10);
         const newVal = e.target.value;
-        if (newVal && !isNaN(idx) && idx >= 0 && idx < dates.length) {
-          dates[idx] = newVal;
-          dates = [...new Set(dates)].sort();
+        if (newVal && !isNaN(idx) && idx >= 0 && idx < dateEntries.length) {
+          dateEntries[idx] = {
+            date: newVal,
+            origDate: dateEntries[idx].origDate
+          };
+          sortAndDedupeEntries();
           notifyChange();
           render();
         }
@@ -213,8 +243,8 @@ export function createMultiDatePickerWidget(containerEl, initialDates = [], onCh
     containerEl.querySelectorAll('[data-remove-index]').forEach(btn => {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.getAttribute('data-remove-index'), 10);
-        if (!isNaN(idx) && idx >= 0 && idx < dates.length) {
-          dates.splice(idx, 1);
+        if (!isNaN(idx) && idx >= 0 && idx < dateEntries.length) {
+          dateEntries.splice(idx, 1);
           notifyChange();
           render();
         }
@@ -224,17 +254,19 @@ export function createMultiDatePickerWidget(containerEl, initialDates = [], onCh
 
   function notifyChange() {
     if (typeof onChange === 'function') {
-      onChange([...dates]);
+      onChange(getDatesArray());
     }
   }
 
   render();
 
   return {
-    getDates: () => [...dates],
+    getDates: () => getDatesArray(),
+    getDateEntries: () => dateEntries.map(e => ({ ...e })),
     setDates: (newDates) => {
-      dates = [...new Set(newDates)].sort();
-      if (dates[0]) currentInputDate = dates[0];
+      const unique = [...new Set(newDates)].sort();
+      dateEntries = unique.map(d => ({ date: d, origDate: d }));
+      if (dateEntries[0]) currentInputDate = dateEntries[0].date;
       render();
     }
   };
