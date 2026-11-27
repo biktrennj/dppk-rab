@@ -10,9 +10,9 @@
  * langsung di Google Spreadsheet terbaca 100% ke dalam aplikasi.
  */
 
-import { store } from '../state/store.js?v=202710';
-import { INITIAL_SEED_DATA } from '../config/constants.js?v=202710';
-import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202710';
+import { store } from '../state/store.js?v=202711';
+import { INITIAL_SEED_DATA } from '../config/constants.js?v=202711';
+import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202711';
 
 /**
  * Mengambil data dari Google Sheets:
@@ -274,11 +274,14 @@ function normalizeText(str) {
 export function reconstructStateFromSheetRows(dppkRows = [], rabRows = [], cloudMasterData = null) {
   const baseMaster = JSON.parse(JSON.stringify(INITIAL_SEED_DATA.master));
 
-  // Pertahankan daftar Users & metadata dari sheet MASTER jika tersedia
+  // Pertahankan daftar Users, Katalog Custom Ops & metadata dari sheet MASTER jika tersedia
   if (cloudMasterData && cloudMasterData.master) {
     if (Array.isArray(cloudMasterData.master.users) && cloudMasterData.master.users.length > 0) {
       baseMaster.users = cloudMasterData.master.users;
       baseMaster.usersUpdatedAt = cloudMasterData.master.usersUpdatedAt || 0;
+    }
+    if (cloudMasterData.master.katalogCustomOps) {
+      baseMaster.katalogCustomOps = cloudMasterData.master.katalogCustomOps;
     }
     if (Array.isArray(cloudMasterData.master.katalogSheet) && cloudMasterData.master.katalogSheet.length > 0) {
       baseMaster.katalogSheet = cloudMasterData.master.katalogSheet;

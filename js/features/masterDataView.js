@@ -1,12 +1,18 @@
 /**
- * Fitur 4: Modul Master Data (Satuan Kerja & Sub Satuan Kerja Paten + Katalog 3.412 Barang & Jasa)
+ * Fitur 5: Modul Master Data (Satuan Kerja & Sub Satuan Kerja Paten + Katalog 3.412+ Barang & Jasa)
  * Menampilkan:
  * 1. 11 Satuan Kerja & 47 Sub Satuan Kerja Paten (Baku)
- * 2. Tabel Katalog Barang & Jasa dari Sheet KATALOG (3.412+ Item) lengkap dengan Search & Pagination
+ * 2. Tabel Katalog Barang & Jasa dari Sheet KATALOG (3.412+ Item) lengkap dengan:
+ *    - Search & Filter Jenis (Barang / Jasa)
+ *    - Pagination
+ *    - Tambah (+ Add), Ubah (Edit), & Hapus (Remove) Item Katalog (khusus Admin)
  */
 
-import { store } from '../state/store.js?v=202710';
-import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202710';
+import { store } from '../state/store.js?v=202711';
+import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202711';
+import { openModal } from '../components/modal.js?v=202711';
+import { showToast } from '../components/toast.js?v=202711';
+import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202711';
 
 let masterKatalogState = {
   search: '',
@@ -15,13 +21,26 @@ let masterKatalogState = {
   pageSize: 15
 };
 
+function autoSyncKatalogToCloud() {
+  if (store.settings.gasWebAppUrl && store.isAdmin()) {
+    pushToGoogleSheets()
+      .then(() => {
+        showToast('Perubahan Master Katalog tersinkron ke Google Sheets!', 'success', 2400);
+      })
+      .catch((err) => {
+        console.warn('Auto-sync katalog tertunda:', err);
+      });
+  }
+}
+
 export function renderMasterDataView(container) {
   const satkerList = store.getSatkerList();
   const totalSubSatker = satkerList.reduce((acc, s) => acc + s.subSatkers.length, 0);
   const allKatalog = store.getKatalogList();
+  const isAdmin = store.isAdmin();
 
   container.innerHTML = `
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap:20px;">
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap:20px;">
       <!-- KARTU 1: SATUAN KERJA & SUB SATUAN KERJA PATEN -->
       <div class="surface-card" style="margin-bottom:0;">
         <div class="card-header">
@@ -60,16 +79,21 @@ export function renderMasterDataView(container) {
         </div>
       </div>
 
-      <!-- KARTU 2: KATALOG BARANG & JASA DARI SHEET KATALOG (DENGAN PAGINATION) -->
+      <!-- KARTU 2: KATALOG BARANG & JASA DARI SHEET KATALOG (DENGAN CRUD & PAGINATION) -->
       <div class="surface-card" style="margin-bottom:0;">
         <div class="card-header">
           <div>
             <div style="display:flex; align-items:center; gap:8px;">
               <h3 class="card-title">Master Katalog Barang &amp; Jasa (Sheet KATALOG)</h3>
-              <span class="badge badge-indigo">${allKatalog.length.toLocaleString('id-ID')} Item</span>
+              <span class="badge badge-indigo" id="mk-total-badge">${allKatalog.length.toLocaleString('id-ID')} Item</span>
             </div>
             <p class="card-subtitle">Sumber data popup pilihan Item Belanja pada saat pengisian RAB</p>
           </div>
+          ${isAdmin ? `
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-katalog-item">
+              + Tambah Item Katalog
+            </button>
+          ` : ''}
         </div>
 
         <div class="filter-bar">
@@ -97,15 +121,30 @@ export function renderMasterDataView(container) {
   const searchEl = container.querySelector('#mk-search');
   const jenisEl = container.querySelector('#mk-jenis');
   const mountEl = container.querySelector('#mk-table-mount');
+  const totalBadgeEl = container.querySelector('#mk-total-badge');
+
+  container.querySelector('#btn-add-katalog-item')?.addEventListener('click', () => {
+    openKatalogFormModal(null, () => {
+      masterKatalogState.page = 1;
+      renderKatalogTable();
+      autoSyncKatalogToCloud();
+    });
+  });
 
   function renderKatalogTable() {
+    const currentKatalog = store.getKatalogList();
+    if (totalBadgeEl) {
+      totalBadgeEl.textContent = `${currentKatalog.length.toLocaleString('id-ID')} Item`;
+    }
+
     const q = masterKatalogState.search.trim().toLowerCase();
-    const filtered = allKatalog.filter(it => {
+    const filtered = currentKatalog.filter(it => {
       if (masterKatalogState.jenis && (it.jenis || '').toLowerCase() !== masterKatalogState.jenis.toLowerCase()) return false;
       if (!q) return true;
       return (
-        it.nama.toLowerCase().includes(q) ||
-        (it.satuanDefault || '').toLowerCase().includes(q)
+        String(it.nama || '').toLowerCase().includes(q) ||
+        String(it.satuanDefault || '').toLowerCase().includes(q) ||
+        String(it.no || '').includes(q)
       );
     });
 
@@ -119,7 +158,7 @@ export function renderMasterDataView(container) {
     mountEl.innerHTML = `
       <div class="table-responsive" style="max-height:520px; overflow-y:auto;">
         <table class="data-table">
-          <thead>
+          <thead style="position:sticky; top:0; z-index:3;">
             <tr>
               <th style="width:55px;" class="text-center">NO</th>
               <th>NAMA BARANG &amp; JASA</th>
@@ -127,10 +166,17 @@ export function renderMasterDataView(container) {
               <th class="text-center">SATUAN</th>
               <th class="text-right">BIAYA DEFAULT</th>
               <th class="text-right">MAKS. KEWAJARAN</th>
+              ${isAdmin ? `<th style="width:115px;" class="text-center">AKSI</th>` : ''}
             </tr>
           </thead>
           <tbody>
-            ${pageItems.map(it => `
+            ${pageItems.length === 0 ? `
+              <tr>
+                <td colspan="${isAdmin ? 7 : 6}" class="text-center" style="padding:32px; color:var(--text-muted);">
+                  Tidak ditemukan item katalog yang sesuai pencarian.
+                </td>
+              </tr>
+            ` : pageItems.map(it => `
               <tr>
                 <td class="text-center font-mono text-xs text-muted">${it.no}</td>
                 <td class="font-bold">${escapeHtml(it.nama)}</td>
@@ -138,6 +184,14 @@ export function renderMasterDataView(container) {
                 <td class="text-center">${escapeHtml(it.satuanDefault)}</td>
                 <td class="text-right font-mono font-bold" style="color:var(--primary-700);">${formatRupiah(it.hargaDefault)}</td>
                 <td class="text-right font-mono text-xs text-muted">${formatRupiah(it.maksBiaya || 0)}</td>
+                ${isAdmin ? `
+                  <td class="text-center">
+                    <div style="display:flex; gap:4px; justify-content:center;">
+                      <button type="button" class="btn btn-secondary btn-xs" data-edit-kat="${it.no}">Edit</button>
+                      <button type="button" class="btn btn-ghost-danger btn-xs" data-del-kat="${it.no}" title="Hapus Item Katalog">&times;</button>
+                    </div>
+                  </td>
+                ` : ''}
               </tr>
             `).join('')}
           </tbody>
@@ -158,6 +212,33 @@ export function renderMasterDataView(container) {
       masterKatalogState.page++;
       renderKatalogTable();
     });
+
+    mountEl.querySelectorAll('[data-edit-kat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const no = Number(btn.getAttribute('data-edit-kat'));
+        const item = store.getKatalogList().find(k => Number(k.no) === no);
+        if (item) {
+          openKatalogFormModal(item, () => {
+            renderKatalogTable();
+            autoSyncKatalogToCloud();
+          });
+        }
+      });
+    });
+
+    mountEl.querySelectorAll('[data-del-kat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const no = Number(btn.getAttribute('data-del-kat'));
+        const item = store.getKatalogList().find(k => Number(k.no) === no);
+        if (!item) return;
+        if (confirm(`Hapus item "${item.nama}" (No. ${item.no}) dari Master Katalog?`)) {
+          store.deleteKatalogSheetItem(no);
+          showToast(`Item "${item.nama}" berhasil dihapus dari Katalog!`, 'info');
+          renderKatalogTable();
+          autoSyncKatalogToCloud();
+        }
+      });
+    });
   }
 
   searchEl.addEventListener('input', () => {
@@ -173,4 +254,134 @@ export function renderMasterDataView(container) {
   });
 
   renderKatalogTable();
+}
+
+/**
+ * Modal Tambah / Edit Item Master Katalog Barang & Jasa
+ */
+function openKatalogFormModal(existingKat = null, onSaved) {
+  const list = store.getKatalogList();
+  const maxNo = list.reduce((max, it) => Math.max(max, Number(it.no) || 0), 0);
+  const displayNo = existingKat ? existingKat.no : (maxNo + 1);
+  const satuanOptions = store.getKatalogSatuanOptions();
+  const currentSatuan = existingKat ? existingKat.satuanDefault : 'Unit';
+  if (currentSatuan && !satuanOptions.includes(currentSatuan)) {
+    satuanOptions.unshift(currentSatuan);
+  }
+
+  openModal({
+    title: existingKat ? `Edit Item Katalog (No. ${existingKat.no})` : 'Tambah Item Katalog Baru',
+    subtitle: 'Kelola standar barang/jasa, satuan, biaya default, dan batas maksimal kewajaran biaya',
+    size: 'md',
+    contentHtml: `
+      <div class="form-grid">
+        <div class="form-group col-4">
+          <label class="form-label">1. No. Katalog (Otomatis)</label>
+          <input
+            type="text"
+            id="kat-modal-no"
+            class="form-control font-mono font-bold"
+            value="${escapeHtml(displayNo)}"
+            readonly
+            style="background:var(--slate-100); color:var(--slate-600); cursor:not-allowed;"
+          />
+        </div>
+
+        <div class="form-group col-4">
+          <label class="form-label">2. Jenis Belanja *</label>
+          <select id="kat-modal-jenis" class="form-control">
+            <option value="Barang" ${(!existingKat || existingKat.jenis !== 'Jasa') ? 'selected' : ''}>Barang</option>
+            <option value="Jasa" ${(existingKat && existingKat.jenis === 'Jasa') ? 'selected' : ''}>Jasa</option>
+          </select>
+        </div>
+
+        <div class="form-group col-4">
+          <label class="form-label">3. Satuan *</label>
+          <select id="kat-modal-satuan" class="form-control">
+            ${satuanOptions.map(s => `<option value="${escapeHtml(s)}" ${s === currentSatuan ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="form-group col-12">
+          <label class="form-label">4. Nama Barang &amp; Jasa *</label>
+          <input
+            type="text"
+            id="kat-modal-nama"
+            class="form-control"
+            value="${escapeHtml(existingKat ? existingKat.nama : '')}"
+            placeholder="Contoh: Paket Konsumsi Rapat / Banner Kegiatan..."
+            autofocus
+          />
+        </div>
+
+        <div class="form-group col-6">
+          <label class="form-label">5. Biaya Default / Harga Satuan (Rp) *</label>
+          <input
+            type="number"
+            id="kat-modal-harga"
+            class="form-control font-mono font-bold"
+            min="0"
+            step="500"
+            value="${existingKat ? existingKat.hargaDefault : 10000}"
+          />
+        </div>
+
+        <div class="form-group col-6">
+          <label class="form-label">6. Maks. Kewajaran Biaya (Rp) *</label>
+          <input
+            type="number"
+            id="kat-modal-maks"
+            class="form-control font-mono font-bold"
+            min="0"
+            step="500"
+            value="${existingKat ? (existingKat.maksBiaya || existingKat.hargaDefault) : 15000}"
+          />
+          <span class="form-hint">Batas harga satuan tertinggi yang diizinkan saat input RAB.</span>
+        </div>
+      </div>
+    `,
+    onConfirm: (overlay) => {
+      const nama = overlay.querySelector('#kat-modal-nama').value.trim();
+      const jenis = overlay.querySelector('#kat-modal-jenis').value;
+      const satuanDefault = overlay.querySelector('#kat-modal-satuan').value;
+      const hargaDefault = Number(overlay.querySelector('#kat-modal-harga').value) || 0;
+      const maksBiaya = Number(overlay.querySelector('#kat-modal-maks').value) || 0;
+
+      if (!nama) {
+        showToast('Nama Barang & Jasa wajib diisi!', 'error');
+        return false;
+      }
+      if (maksBiaya < hargaDefault) {
+        showToast('Maks. Kewajaran Biaya tidak boleh lebih kecil dari Biaya Default!', 'error');
+        return false;
+      }
+
+      try {
+        if (existingKat) {
+          store.updateKatalogSheetItem(existingKat.no, {
+            nama,
+            jenis,
+            satuanDefault,
+            hargaDefault,
+            maksBiaya
+          });
+          showToast(`Item Katalog "${nama}" berhasil diperbarui!`, 'success');
+        } else {
+          store.addKatalogSheetItem({
+            nama,
+            jenis,
+            satuanDefault,
+            hargaDefault,
+            maksBiaya
+          });
+          showToast(`Item Katalog "${nama}" berhasil ditambahkan!`, 'success');
+        }
+        if (onSaved) onSaved();
+        return true;
+      } catch (err) {
+        showToast(err.message, 'error');
+        return false;
+      }
+    }
+  });
 }

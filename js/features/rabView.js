@@ -9,12 +9,12 @@
  * Serta dilengkapi Popup Katalog Barang & Jasa (3.412+ item dari Sheet KATALOG) dengan Search, Checkbox, & Pagination!
  */
 
-import { store } from '../state/store.js?v=202710';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202710';
-import { openModal } from '../components/modal.js?v=202710';
-import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202710';
-import { showToast } from '../components/toast.js?v=202710';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202710';
+import { store } from '../state/store.js?v=202711';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202711';
+import { openModal } from '../components/modal.js?v=202711';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202711';
+import { showToast } from '../components/toast.js?v=202711';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202711';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -1056,6 +1056,15 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
   let currentKegId = existingItem ? existingItem.kegiatanId : (defaultKegiatanId || kegiatans[0].id);
   let currentKeg = kegiatans.find(k => k.id === currentKegId) || kegiatans[0];
 
+  // Cari metadata item dari Katalog (termasuk batas Maks. Kewajaran)
+  const allKatalog = store.getKatalogList();
+  let matchedKatalogItem = existingItem
+    ? allKatalog.find(k => String(k.nama || '').trim().toLowerCase() === String(existingItem.itemBelanja || '').trim().toLowerCase())
+    : null;
+  let currentMaksBiaya = matchedKatalogItem && Number(matchedKatalogItem.maksBiaya) > 0
+    ? Number(matchedKatalogItem.maksBiaya)
+    : 0;
+
   let allocations = store.normalizeDateAllocations(
     existingItem || { kuantitasJml: 1, selectedDates: currentKeg.tanggalList },
     currentKeg
@@ -1079,28 +1088,34 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
           </select>
         </div>
 
-        <!-- 2. KATALOG / NAMA ITEM BELANJA -->
+        <!-- 2. KATALOG / NAMA ITEM BELANJA (CHOICE - READONLY, HARUS PILIH DARI KATALOG) -->
         <div class="form-group col-12">
-          <label class="form-label">2. Katalog / Item Belanja *</label>
+          <label class="form-label">2. Katalog / Item Belanja (Wajib Pilih dari Katalog) *</label>
           <div style="display:flex; gap:8px; align-items:stretch;">
             <input
               type="text"
               id="rab-item-belanja"
-              class="form-control"
+              class="form-control font-bold"
               value="${escapeHtml(existingItem ? existingItem.itemBelanja : '')}"
-              placeholder="Klik tombol 'Pilih dari Katalog' atau ketik nama item belanja..."
+              placeholder="Klik di sini atau tombol 'Pilih dari Katalog'..."
+              readonly
+              style="background:var(--slate-50); cursor:pointer; color:var(--slate-900);"
+              title="Klik untuk memilih item dari Katalog"
             />
             <button type="button" class="btn btn-indigo" id="btn-open-katalog-popup" style="flex-shrink:0; padding:0 16px;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <span>Pilih dari Katalog (${store.getKatalogList().length.toLocaleString('id-ID')})</span>
+              <span>Pilih dari Katalog (${allKatalog.length.toLocaleString('id-ID')})</span>
             </button>
           </div>
           <span class="form-hint" id="rab-katalog-maks-hint">
-            Klik <strong>Pilih dari Katalog</strong> untuk mencari &amp; mencentang item dari sheet <code>KATALOG</code>.
+            ${matchedKatalogItem
+              ? `Dipilih dari Katalog: <strong>${escapeHtml(matchedKatalogItem.nama)}</strong> &bull; Biaya Default: <strong>${formatRupiah(matchedKatalogItem.hargaDefault)}</strong> &bull; Maks. Kewajaran: <strong style="color:var(--rose-600);">${formatRupiah(currentMaksBiaya)}</strong>`
+              : `Klik <strong>Pilih dari Katalog</strong> untuk mencari &amp; mencentang item dari sheet <code>KATALOG</code>.`
+            }
           </span>
         </div>
 
-        <!-- 3. HARGA SATUAN, SATUAN, & JENIS (SEJAJAR RAPI 3 KOLOM SAMA LEBAR) -->
+        <!-- 3. HARGA SATUAN (MAKS KEWAJARAN), SATUAN (LOCKED), & JENIS BELANJA (LOCKED) -->
         <div class="form-group col-4">
           <label class="form-label">3. Harga Satuan (Rp) *</label>
           <input
@@ -1108,32 +1123,42 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
             id="rab-harga-satuan"
             class="form-control font-mono font-bold"
             min="0"
+            ${currentMaksBiaya > 0 ? `max="${currentMaksBiaya}"` : ''}
             step="500"
-            value="${existingItem ? existingItem.hargaSatuan : 5000}"
+            value="${existingItem ? existingItem.hargaSatuan : 0}"
           />
+          <span class="form-hint" id="rab-harga-limit-hint">
+            ${currentMaksBiaya > 0
+              ? `Maks. Kewajaran: <strong>${formatRupiah(currentMaksBiaya)}</strong>`
+              : 'Pilih item katalog terlebih dahulu'
+            }
+          </span>
         </div>
 
         <div class="form-group col-4">
-          <label class="form-label">Satuan *</label>
+          <label class="form-label">Satuan (Sesuai Katalog)</label>
           <input
             type="text"
             id="rab-qty-ket"
-            list="rab-satuan-qty-list"
-            class="form-control"
-            value="${escapeHtml(existingItem ? existingItem.kuantitasKet : 'Orang')}"
-            placeholder="Orang / Unit / Pcs"
+            class="form-control font-bold"
+            value="${escapeHtml(existingItem ? existingItem.kuantitasKet : (matchedKatalogItem?.satuanDefault || '-'))}"
+            readonly
+            style="background:var(--slate-100); color:var(--slate-600); cursor:not-allowed;"
+            title="Satuan otomatis mengikuti pilihan Katalog"
           />
-          <datalist id="rab-satuan-qty-list">
-            ${satuanQtyList.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}
-          </datalist>
         </div>
 
         <div class="form-group col-4">
-          <label class="form-label">Jenis Belanja</label>
-          <select id="rab-jenis-belanja" class="form-control">
-            <option value="Barang" ${(!existingItem || existingItem.jenisBelanja === 'Barang' || existingItem.jenisBelanja === 'Pembelian') ? 'selected' : ''}>Barang</option>
-            <option value="Jasa" ${(existingItem && (existingItem.jenisBelanja === 'Jasa' || existingItem.jenisBelanja === 'Jasa / Honor')) ? 'selected' : ''}>Jasa</option>
-          </select>
+          <label class="form-label">Jenis Belanja (Sesuai Katalog)</label>
+          <input
+            type="text"
+            id="rab-jenis-belanja"
+            class="form-control font-bold"
+            value="${escapeHtml(existingItem ? (existingItem.jenisBelanja === 'Jasa' || existingItem.jenisBelanja === 'Jasa / Honor' ? 'Jasa' : 'Barang') : (matchedKatalogItem?.jenis || 'Barang'))}"
+            readonly
+            style="background:var(--slate-100); color:var(--slate-600); cursor:not-allowed;"
+            title="Jenis Belanja otomatis mengikuti pilihan Katalog"
+          />
         </div>
 
         <!-- 4. TABEL TANGGAL PELAKSANAAN & KUANTITAS PER TANGGAL -->
@@ -1225,24 +1250,40 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
       const qtySetahunEl = overlay.querySelector('#rab-modal-qty-setahun');
       const totalSetahunEl = overlay.querySelector('#rab-modal-total-setahun');
 
-      // Buka Popup Katalog dengan Pagination
-      btnOpenKatalog.addEventListener('click', () => {
+      const hargaLimitHint = overlay.querySelector('#rab-harga-limit-hint');
+
+      function openKatalogChooser() {
         openKatalogPickerModal({
           currentValue: itemInput.value,
           onSelect: (chosen) => {
+            matchedKatalogItem = chosen;
+            currentMaksBiaya = Number(chosen.maksBiaya) || Number(chosen.hargaDefault) || 0;
             itemInput.value = chosen.nama;
             hargaInput.value = chosen.hargaDefault || 0;
-            qtyKetInput.value = chosen.satuanDefault || 'Unit';
-            if (chosen.jenis) {
-              jenisSelect.value = chosen.jenis === 'Jasa' ? 'Jasa' : 'Barang';
+            if (currentMaksBiaya > 0) {
+              hargaInput.max = String(currentMaksBiaya);
+            } else {
+              hargaInput.removeAttribute('max');
             }
+            qtyKetInput.value = chosen.satuanDefault || 'Unit';
+            jenisSelect.value = chosen.jenis === 'Jasa' ? 'Jasa' : 'Barang';
+
             if (katalogMaksHint) {
-              katalogMaksHint.innerHTML = `Dipilih dari Katalog: <strong>${escapeHtml(chosen.nama)}</strong> &bull; Biaya Default: <strong>${formatRupiah(chosen.hargaDefault)}</strong> &bull; Maks. Kewajaran: <strong>${formatRupiah(chosen.maksBiaya || 0)}</strong>`;
+              katalogMaksHint.innerHTML = `Dipilih dari Katalog: <strong>${escapeHtml(chosen.nama)}</strong> &bull; Biaya Default: <strong>${formatRupiah(chosen.hargaDefault)}</strong> &bull; Maks. Kewajaran: <strong style="color:var(--rose-600);">${formatRupiah(currentMaksBiaya)}</strong>`;
+            }
+            if (hargaLimitHint) {
+              hargaLimitHint.innerHTML = currentMaksBiaya > 0
+                ? `Maks. Kewajaran: <strong>${formatRupiah(currentMaksBiaya)}</strong>`
+                : '';
             }
             renderAllocationsTable();
           }
         });
-      });
+      }
+
+      // Buka Popup Katalog saat tombol atau input Katalog diklik
+      btnOpenKatalog.addEventListener('click', openKatalogChooser);
+      itemInput.addEventListener('click', openKatalogChooser);
 
       function updateSummaryAndRowTotals() {
         const harga = Number(hargaInput.value) || 0;
@@ -1397,7 +1438,14 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
         renderAllocationsTable();
       });
 
-      hargaInput.addEventListener('input', updateSummaryAndRowTotals);
+      hargaInput.addEventListener('input', () => {
+        const val = Number(hargaInput.value) || 0;
+        if (currentMaksBiaya > 0 && val > currentMaksBiaya) {
+          hargaInput.value = currentMaksBiaya;
+          showToast(`Harga Satuan dibatasi maksimal sesuai Maks. Kewajaran (${formatRupiah(currentMaksBiaya)})!`, 'error', 3000);
+        }
+        updateSummaryAndRowTotals();
+      });
       qtyKetInput.addEventListener('input', updateSummaryAndRowTotals);
 
       renderAllocationsTable();
@@ -1406,11 +1454,16 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
       const kegiatanId = overlay.querySelector('#rab-kegiatan-id').value;
       const itemBelanja = overlay.querySelector('#rab-item-belanja').value.trim();
       const hargaSatuan = Number(overlay.querySelector('#rab-harga-satuan').value) || 0;
-      const kuantitasKet = overlay.querySelector('#rab-qty-ket').value.trim() || 'Orang';
-      const jenisBelanja = overlay.querySelector('#rab-jenis-belanja').value;
+      const kuantitasKet = overlay.querySelector('#rab-qty-ket').value.trim() || 'Unit';
+      const jenisBelanja = overlay.querySelector('#rab-jenis-belanja').value.trim() || 'Barang';
 
       if (!itemBelanja) {
-        showToast('Nama Item Belanja wajib diisi!', 'error');
+        showToast('Pilih Item Belanja dari Katalog terlebih dahulu!', 'error');
+        return false;
+      }
+
+      if (currentMaksBiaya > 0 && hargaSatuan > currentMaksBiaya) {
+        showToast(`Harga Satuan (${formatRupiah(hargaSatuan)}) melebihi Maks. Kewajaran (${formatRupiah(currentMaksBiaya)})!`, 'error');
         return false;
       }
 

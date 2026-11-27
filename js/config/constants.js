@@ -15,7 +15,8 @@ export const APP_CONFIG = {
     state: 'perencanaan2027_state_v2',
     settings: 'perencanaan2027_settings_v2',
     authSession: 'perencanaan2027_auth_session_v1',
-    users: 'perencanaan2027_users_v1'
+    users: 'perencanaan2027_users_v1',
+    katalog: 'perencanaan2027_katalog_v1'
   }
 };
 

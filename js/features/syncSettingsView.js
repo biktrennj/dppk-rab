@@ -4,10 +4,10 @@
  * secara langsung (2 arah) oleh banyak pengguna.
  */
 
-import { store } from '../state/store.js?v=202710';
-import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202710';
-import { showToast } from '../components/toast.js?v=202710';
-import { escapeHtml } from '../utils/formatters.js?v=202710';
+import { store } from '../state/store.js?v=202711';
+import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202711';
+import { showToast } from '../components/toast.js?v=202711';
+import { escapeHtml } from '../utils/formatters.js?v=202711';
 
 export function renderSyncSettingsView(container) {
   const settings = store.settings;

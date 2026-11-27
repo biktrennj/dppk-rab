@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202710';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202710';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202710';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202711';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202711';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202711';
 
 class Store {
   constructor() {
@@ -229,6 +229,16 @@ class Store {
       this.saveUsersToStorage(cloudUsers, cloudUpdatedAt);
     }
 
+    const localKatalogOps = this.state.master?.katalogCustomOps;
+    const cloudKatalogOps = newState.master?.katalogCustomOps;
+    if (localKatalogOps && (!cloudKatalogOps || (Number(localKatalogOps.updatedAt) || 0) > (Number(cloudKatalogOps.updatedAt) || 0))) {
+      newState.master.katalogCustomOps = localKatalogOps;
+    }
+    if (Array.isArray(newState.master.katalogSheet) && newState.master.katalogSheet.length > 0) {
+      newState.master.katalogSheet = this.applyKatalogCustomOps(newState.master.katalogSheet, newState.master.katalogCustomOps);
+      this.saveKatalogToStorage(newState.master.katalogSheet);
+    }
+
     this.state = newState;
     this.settings.lastSyncAt = new Date().toISOString();
     this.settings.lastSyncStatus = 'synced';
@@ -366,17 +376,194 @@ class Store {
   }
 
   getKatalogList() {
-    if (Array.isArray(this.state.master.katalogSheet) && this.state.master.katalogSheet.length > 0) {
-      return this.state.master.katalogSheet;
+    if (!Array.isArray(this.state.master.katalogSheet) || this.state.master.katalogSheet.length === 0) {
+      const savedKat = this.loadKatalogFromStorage();
+      if (savedKat && Array.isArray(savedKat.items) && savedKat.items.length > 0) {
+        this.state.master.katalogSheet = savedKat.items;
+      } else {
+        this.state.master.katalogSheet = this.applyKatalogCustomOps(
+          JSON.parse(JSON.stringify(KATALOG_SHEET_DATA)),
+          this.state.master.katalogCustomOps
+        );
+      }
     }
-    return KATALOG_SHEET_DATA;
+    return this.state.master.katalogSheet;
+  }
+
+  getKatalogSatuanOptions() {
+    const base = this.state.master.satuanKuantitas || ['Orang', 'Unit', 'Pcs', 'Paket', 'Set', 'Lembar', 'Kotak'];
+    const fromKat = this.getKatalogList().map(k => String(k.satuanDefault || '').trim()).filter(Boolean);
+    return [...new Set([...base, ...fromKat])].sort((a, b) => a.localeCompare(b, 'id'));
+  }
+
+  loadKatalogFromStorage() {
+    try {
+      const raw = localStorage.getItem(APP_CONFIG.storageKeys.katalog);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  saveKatalogToStorage(items) {
+    try {
+      localStorage.setItem(
+        APP_CONFIG.storageKeys.katalog,
+        JSON.stringify({
+          items,
+          updatedAt: Date.now()
+        })
+      );
+    } catch (e) {}
+  }
+
+  applyKatalogCustomOps(baseItems, ops) {
+    if (!ops || typeof ops !== 'object') return baseItems;
+    const deletedSet = new Set((ops.deleted || []).map(n => Number(n)));
+    const editedMap = ops.edited || {};
+    const addedList = Array.isArray(ops.added) ? ops.added : [];
+
+    let list = baseItems
+      .filter(it => !deletedSet.has(Number(it.no)))
+      .map(it => {
+        if (editedMap[it.no]) {
+          return { ...it, ...editedMap[it.no], no: Number(it.no) };
+        }
+        return it;
+      });
+
+    const existingNos = new Set(list.map(it => Number(it.no)));
+    for (const addIt of addedList) {
+      if (!deletedSet.has(Number(addIt.no)) && !existingNos.has(Number(addIt.no))) {
+        const finalAdd = editedMap[addIt.no] ? { ...addIt, ...editedMap[addIt.no] } : addIt;
+        list.push(finalAdd);
+        existingNos.add(Number(finalAdd.no));
+      }
+    }
+    return list;
   }
 
   setKatalogSheet(items) {
     if (Array.isArray(items) && items.length > 0) {
-      this.state.master.katalogSheet = items;
+      const merged = this.applyKatalogCustomOps(items, this.state.master.katalogCustomOps);
+      this.state.master.katalogSheet = merged;
+      this.saveKatalogToStorage(merged);
       this.saveState(false);
     }
+  }
+
+  ensureKatalogCustomOps() {
+    this.state.master = this.state.master || {};
+    if (!this.state.master.katalogCustomOps || typeof this.state.master.katalogCustomOps !== 'object') {
+      this.state.master.katalogCustomOps = {
+        updatedAt: Date.now(),
+        added: [],
+        edited: {},
+        deleted: []
+      };
+    }
+    return this.state.master.katalogCustomOps;
+  }
+
+  addKatalogSheetItem({ nama, jenis, satuanDefault, hargaDefault, maksBiaya }) {
+    const list = this.getKatalogList();
+    const cleanNama = String(nama || '').trim();
+    if (!cleanNama) throw new Error('Nama Barang & Jasa wajib diisi!');
+    if (list.some(it => String(it.nama || '').trim().toLowerCase() === cleanNama.toLowerCase())) {
+      throw new Error(`Item "${cleanNama}" sudah terdaftar di Katalog!`);
+    }
+
+    const maxNo = list.reduce((max, it) => {
+      const n = Number(it.no) || 0;
+      return n > max ? n : max;
+    }, 0);
+    const nextNo = maxNo + 1;
+    const harga = Math.max(0, Number(hargaDefault) || 0);
+    const maks = Math.max(harga, Number(maksBiaya) || harga);
+
+    const newItem = {
+      no: nextNo,
+      nama: cleanNama,
+      jenis: jenis === 'Jasa' ? 'Jasa' : 'Barang',
+      satuanDefault: String(satuanDefault || 'Unit').trim() || 'Unit',
+      hargaDefault: harga,
+      maksBiaya: maks
+    };
+
+    list.unshift(newItem);
+    const ops = this.ensureKatalogCustomOps();
+    ops.updatedAt = Date.now();
+    ops.added = Array.isArray(ops.added) ? ops.added : [];
+    ops.added.push(newItem);
+
+    this.state.master.katalogSheet = list;
+    this.saveKatalogToStorage(list);
+    this.saveState(true);
+    return newItem;
+  }
+
+  updateKatalogSheetItem(targetNo, { nama, jenis, satuanDefault, hargaDefault, maksBiaya }) {
+    const list = this.getKatalogList();
+    const numNo = Number(targetNo);
+    const idx = list.findIndex(it => Number(it.no) === numNo);
+    if (idx === -1) throw new Error('Item Katalog tidak ditemukan!');
+
+    const cleanNama = String(nama || list[idx].nama).trim();
+    if (!cleanNama) throw new Error('Nama Barang & Jasa wajib diisi!');
+    if (list.some((it, i) => i !== idx && String(it.nama || '').trim().toLowerCase() === cleanNama.toLowerCase())) {
+      throw new Error(`Nama item "${cleanNama}" sudah digunakan oleh item katalog lain!`);
+    }
+
+    const harga = Math.max(0, Number(hargaDefault) || 0);
+    const maks = Math.max(harga, Number(maksBiaya) || harga);
+
+    const updatedItem = {
+      ...list[idx],
+      no: numNo,
+      nama: cleanNama,
+      jenis: jenis === 'Jasa' ? 'Jasa' : 'Barang',
+      satuanDefault: String(satuanDefault || list[idx].satuanDefault || 'Unit').trim(),
+      hargaDefault: harga,
+      maksBiaya: maks
+    };
+
+    list[idx] = updatedItem;
+    const ops = this.ensureKatalogCustomOps();
+    ops.updatedAt = Date.now();
+    ops.edited = ops.edited || {};
+    ops.edited[numNo] = updatedItem;
+
+    this.state.master.katalogSheet = list;
+    this.saveKatalogToStorage(list);
+    this.saveState(true);
+    return updatedItem;
+  }
+
+  deleteKatalogSheetItem(targetNo) {
+    const list = this.getKatalogList();
+    const numNo = Number(targetNo);
+    const filtered = list.filter(it => Number(it.no) !== numNo);
+
+    const ops = this.ensureKatalogCustomOps();
+    ops.updatedAt = Date.now();
+    ops.deleted = Array.isArray(ops.deleted) ? ops.deleted : [];
+    if (!ops.deleted.includes(numNo)) {
+      ops.deleted.push(numNo);
+    }
+    if (ops.edited && ops.edited[numNo]) {
+      delete ops.edited[numNo];
+    }
+    if (Array.isArray(ops.added)) {
+      ops.added = ops.added.filter(it => Number(it.no) !== numNo);
+    }
+
+    this.state.master.katalogSheet = filtered;
+    this.saveKatalogToStorage(filtered);
+    this.saveState(true);
   }
 
   /**
@@ -585,7 +772,8 @@ class Store {
       tanggalList: sortedDates
     };
 
-    // Sinkronkan dateAllocations pada item RAB kegiatan ini apabila ada tanggal yang ditambah/diubah
+    // Sinkronkan dateAllocations pada item RAB kegiatan ini apabila ada tanggal yang ditambah/diubah.
+    // Tanggal baru yang ditambahkan otomatis NON-AKTIF (enabled: false) agar frekuensi & anggaran RAB lama tidak bertambah sendiri.
     this.state.rabItems.forEach(rab => {
       if (rab.kegiatanId === id) {
         const oldAlloc = Array.isArray(rab.dateAllocations) ? rab.dateAllocations : [];
@@ -593,7 +781,7 @@ class Store {
         const oldMap = new Map(oldAlloc.map(a => [a.date, a]));
         rab.dateAllocations = sortedDates.map(d => {
           if (oldMap.has(d)) return oldMap.get(d);
-          return { date: d, enabled: true, qty: defaultQty };
+          return { date: d, enabled: false, qty: defaultQty };
         });
       }
     });
