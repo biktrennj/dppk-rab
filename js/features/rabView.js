@@ -9,12 +9,12 @@
  * Serta dilengkapi Popup Katalog Barang & Jasa (3.412+ item dari Sheet KATALOG) dengan Search, Checkbox, & Pagination!
  */
 
-import { store } from '../state/store.js?v=202714';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202714';
-import { openModal } from '../components/modal.js?v=202714';
-import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202714';
-import { showToast } from '../components/toast.js?v=202714';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202714';
+import { store } from '../state/store.js?v=202716';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202716';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202716';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202716';
+import { showToast } from '../components/toast.js?v=202716';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202716';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -746,11 +746,20 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
       const rabId = btn.getAttribute('data-del-rab');
       const item = store.state.rabItems.find(r => r.id === rabId);
       if (!item) return;
-      if (confirm(`Hapus item belanja "${item.itemBelanja}" dari RAB?`)) {
-        store.deleteRabItem(rabId);
-        showToast('Item RAB berhasil dihapus!', 'info');
-        renderRabView(rootContainer);
-      }
+      const computed = store.computeRabItem(item);
+      openConfirmModal({
+        title: 'Hapus Item Belanja RAB?',
+        messageHtml: 'Apakah Anda yakin ingin menghapus item belanja ini dari Rencana Anggaran Belanja?',
+        targetName: escapeHtml(item.itemBelanja),
+        subDetail: `${escapeHtml(computed.kegiatanNama)} • Total ${formatRupiah(computed.totalSetahun)}`,
+        warningText: 'Item belanja ini akan dihapus dari seluruh jadwal pelaksanaan kegiatan terkait.',
+        confirmText: 'Ya, Hapus Item RAB',
+        onConfirm: () => {
+          store.deleteRabItem(rabId);
+          showToast('Item RAB berhasil dihapus!', 'info');
+          renderRabView(rootContainer);
+        }
+      });
     });
   });
 
@@ -762,10 +771,18 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
       if (!item) return;
       const computed = store.computeRabItem(item);
       if (computed.activeAllocations.length <= 1) {
-        if (confirm(`Hapus item belanja "${item.itemBelanja}" dari RAB?`)) {
-          store.deleteRabItem(rabId);
-          renderRabView(rootContainer);
-        }
+        openConfirmModal({
+          title: 'Hapus Item Belanja RAB?',
+          messageHtml: `Tanggal ${formatDateIndo(dateIso, false)} adalah satu-satunya jadwal aktif pada item ini. Hapus item belanja dari RAB?`,
+          targetName: escapeHtml(item.itemBelanja),
+          subDetail: `${escapeHtml(computed.kegiatanNama)} • ${formatRupiah(computed.totalSetahun)}`,
+          confirmText: 'Ya, Hapus Item',
+          onConfirm: () => {
+            store.deleteRabItem(rabId);
+            showToast('Item RAB berhasil dihapus!', 'info');
+            renderRabView(rootContainer);
+          }
+        });
       } else {
         store.updateRabItemDateAllocation(rabId, dateIso, { enabled: false });
         showToast(`Baris tanggal ${formatDateIndo(dateIso, false)} dihapus!`, 'info');
@@ -1042,11 +1059,19 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
       const rabId = btn.getAttribute('data-del-rab');
       const item = store.state.rabItems.find(r => r.id === rabId);
       if (!item) return;
-      if (confirm(`Hapus item belanja "${item.itemBelanja}" dari seluruh waktu pelaksanaan kegiatan ini?`)) {
-        store.deleteRabItem(rabId);
-        showToast('Item belanja dihapus!', 'info');
-        renderRabView(rootContainer);
-      }
+      const computed = store.computeRabItem(item);
+      openConfirmModal({
+        title: 'Hapus Item Belanja RAB?',
+        messageHtml: 'Apakah Anda yakin ingin menghapus item belanja ini dari seluruh waktu pelaksanaan kegiatan ini?',
+        targetName: escapeHtml(item.itemBelanja),
+        subDetail: `${escapeHtml(computed.kegiatanNama)} • Total Setahun ${formatRupiah(computed.totalSetahun)}`,
+        confirmText: 'Ya, Hapus Item RAB',
+        onConfirm: () => {
+          store.deleteRabItem(rabId);
+          showToast('Item belanja dihapus!', 'info');
+          renderRabView(rootContainer);
+        }
+      });
     });
   });
 
@@ -1054,9 +1079,27 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
     btn.addEventListener('click', () => {
       const rabId = btn.getAttribute('data-uncheck-date-rab');
       const dateIso = btn.getAttribute('data-date-iso');
-      store.updateRabItemDateAllocation(rabId, dateIso, { enabled: false });
-      showToast(`Item dihapus dari tanggal ${formatDateIndo(dateIso, false)}`, 'info');
-      renderRabView(rootContainer);
+      const item = store.state.rabItems.find(r => r.id === rabId);
+      if (!item) return;
+      const computed = store.computeRabItem(item);
+      if (computed.activeAllocations.length <= 1) {
+        openConfirmModal({
+          title: 'Hapus Item Belanja RAB?',
+          messageHtml: `Tanggal ${formatDateIndo(dateIso, false)} adalah satu-satunya jadwal aktif pada item ini. Hapus item belanja dari RAB?`,
+          targetName: escapeHtml(item.itemBelanja),
+          subDetail: `${escapeHtml(computed.kegiatanNama)} • ${formatRupiah(computed.totalSetahun)}`,
+          confirmText: 'Ya, Hapus Item',
+          onConfirm: () => {
+            store.deleteRabItem(rabId);
+            showToast('Item belanja dihapus!', 'info');
+            renderRabView(rootContainer);
+          }
+        });
+      } else {
+        store.updateRabItemDateAllocation(rabId, dateIso, { enabled: false });
+        showToast(`Item dihapus dari tanggal ${formatDateIndo(dateIso, false)}`, 'info');
+        renderRabView(rootContainer);
+      }
     });
   });
 }

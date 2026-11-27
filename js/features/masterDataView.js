@@ -8,11 +8,11 @@
  *    - Tambah (+ Add), Ubah (Edit), & Hapus (Remove) Item Katalog (khusus Admin)
  */
 
-import { store } from '../state/store.js?v=202714';
-import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202714';
-import { openModal } from '../components/modal.js?v=202714';
-import { showToast } from '../components/toast.js?v=202714';
-import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202714';
+import { store } from '../state/store.js?v=202716';
+import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202716';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202716';
+import { showToast } from '../components/toast.js?v=202716';
+import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202716';
 
 let masterKatalogState = {
   search: '',
@@ -223,12 +223,20 @@ export function renderMasterDataView(container) {
         const no = Number(btn.getAttribute('data-del-kat'));
         const item = store.getKatalogList().find(k => Number(k.no) === no);
         if (!item) return;
-        if (confirm(`Hapus item "${item.nama}" (No. ${item.no}) dari Master Katalog?`)) {
-          store.deleteKatalogSheetItem(no);
-          showToast(`Item "${item.nama}" berhasil dihapus dari Katalog!`, 'info');
-          renderKatalogTable();
-          autoSyncKatalogToCloud();
-        }
+        openConfirmModal({
+          title: 'Hapus Item Master Katalog?',
+          messageHtml: 'Apakah Anda yakin ingin menghapus item barang/jasa ini dari Master Katalog?',
+          targetName: `No. ${item.no} — ${escapeHtml(item.nama)}`,
+          subDetail: `${escapeHtml(item.jenis)} • Satuan: ${escapeHtml(item.satuanDefault)} • Biaya Default: ${formatRupiah(item.hargaDefault)}`,
+          warningText: 'Item ini tidak akan muncul lagi di daftar pilihan Katalog saat menambah RAB baru.',
+          confirmText: 'Ya, Hapus Katalog',
+          onConfirm: () => {
+            store.deleteKatalogSheetItem(no);
+            showToast(`Item "${item.nama}" berhasil dihapus dari Katalog!`, 'info');
+            renderKatalogTable();
+            autoSyncKatalogToCloud();
+          }
+        });
       });
     });
   }

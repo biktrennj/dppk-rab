@@ -6,11 +6,11 @@
  * - Dilengkapi 3 Kartu Shape KPI (Total Users, Kategori Admin, Kategori Reader) & Filter
  */
 
-import { store } from '../state/store.js?v=202714';
-import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202714';
-import { openModal } from '../components/modal.js?v=202714';
-import { showToast } from '../components/toast.js?v=202714';
-import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202714';
+import { store } from '../state/store.js?v=202716';
+import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202716';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202716';
+import { showToast } from '../components/toast.js?v=202716';
+import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202716';
 
 function autoSyncUsersToCloud() {
   // Auto-sync sudah otomatis ditangani oleh store.subscribe -> scheduleAutoPushToGoogleSheets()
@@ -245,16 +245,24 @@ export function renderUsersView(container) {
       const uid = btn.getAttribute('data-del-user');
       const target = store.getUsers().find(u => u.id === uid);
       if (!target) return;
-      if (confirm(`Hapus user "${target.namaLengkap}" (@${target.username})?`)) {
-        try {
-          store.deleteUser(uid);
-          showToast('User berhasil dihapus!', 'info');
-          renderUsersView(container);
-          autoSyncUsersToCloud();
-        } catch (err) {
-          showToast(err.message, 'error');
+      openConfirmModal({
+        title: 'Hapus Akun Pengguna?',
+        messageHtml: 'Apakah Anda yakin ingin menghapus akun user ini dari sistem?',
+        targetName: `${escapeHtml(target.namaLengkap)} (@${escapeHtml(target.username)})`,
+        subDetail: `Kategori Role: ${target.role.toUpperCase()}`,
+        warningText: 'Pengguna ini tidak akan bisa login lagi setelah akunnya dihapus.',
+        confirmText: 'Ya, Hapus User',
+        onConfirm: () => {
+          try {
+            store.deleteUser(uid);
+            showToast('User berhasil dihapus!', 'info');
+            renderUsersView(container);
+            autoSyncUsersToCloud();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
         }
-      }
+      });
     });
   });
 }

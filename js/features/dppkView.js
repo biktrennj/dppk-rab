@@ -11,12 +11,12 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202714';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202714';
-import { openModal } from '../components/modal.js?v=202714';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202714';
-import { showToast } from '../components/toast.js?v=202714';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202714';
+import { store } from '../state/store.js?v=202716';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202716';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202716';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202716';
+import { showToast } from '../components/toast.js?v=202716';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202716';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -426,11 +426,23 @@ export function renderDppkView(container, navigateToTab) {
       const progId = btn.getAttribute('data-del-prog');
       const prog = store.state.programs.find(p => p.id === progId);
       if (!prog) return;
-      if (confirm(`Hapus Program "${prog.nama}" beserta seluruh Kegiatan dan rincian RAB di bawahnya?`)) {
-        store.deleteProgram(progId);
-        showToast('Program berhasil dihapus', 'info');
-        renderDppkView(container, navigateToTab);
-      }
+      const childKegs = store.state.kegiatans.filter(k => k.programId === prog.id);
+      const totalProgBudget = store.getAnggaranProgram(prog.id);
+      openConfirmModal({
+        title: 'Hapus Program DPPK?',
+        messageHtml: 'Apakah Anda yakin ingin menghapus Program ini beserta seluruh Kegiatan dan rincian RAB di bawahnya?',
+        targetName: escapeHtml(prog.nama),
+        subDetail: `${childKegs.length} Kegiatan Terkait • Total Anggaran ${formatRupiah(totalProgBudget)}`,
+        warningText: childKegs.length > 0
+          ? `Menghapus program ini juga akan menghapus ${childKegs.length} kegiatan beserta seluruh item RAB-nya.`
+          : 'Program ini akan dihapus secara permanen dan disinkronkan ke Google Sheet.',
+        confirmText: 'Ya, Hapus Program',
+        onConfirm: () => {
+          store.deleteProgram(progId);
+          showToast('Program berhasil dihapus', 'info');
+          renderDppkView(container, navigateToTab);
+        }
+      });
     });
   });
 
@@ -447,11 +459,23 @@ export function renderDppkView(container, navigateToTab) {
       const kegId = btn.getAttribute('data-del-keg');
       const keg = store.state.kegiatans.find(k => k.id === kegId);
       if (!keg) return;
-      if (confirm(`Hapus Kegiatan "${keg.nama}" beserta rincian RAB-nya?`)) {
-        store.deleteKegiatan(kegId);
-        showToast('Kegiatan berhasil dihapus', 'info');
-        renderDppkView(container, navigateToTab);
-      }
+      const rabItems = store.getRabItemsByKegiatan(keg.id);
+      const totalKegBudget = store.getAnggaranKegiatan(keg.id);
+      openConfirmModal({
+        title: 'Hapus Kegiatan DPPK?',
+        messageHtml: 'Apakah Anda yakin ingin menghapus Kegiatan ini beserta seluruh rincian belanja RAB-nya?',
+        targetName: escapeHtml(keg.nama),
+        subDetail: `${escapeHtml(keg.satker)} • ${escapeHtml(keg.subSatker)} (${rabItems.length} Item RAB • ${formatRupiah(totalKegBudget)})`,
+        warningText: rabItems.length > 0
+          ? `Terdapat ${rabItems.length} item belanja RAB senilai ${formatRupiah(totalKegBudget)} yang akan ikut terhapus.`
+          : 'Kegiatan ini akan dihapus secara permanen dan disinkronkan ke Google Sheet.',
+        confirmText: 'Ya, Hapus Kegiatan',
+        onConfirm: () => {
+          store.deleteKegiatan(kegId);
+          showToast('Kegiatan berhasil dihapus', 'info');
+          renderDppkView(container, navigateToTab);
+        }
+      });
     });
   });
 

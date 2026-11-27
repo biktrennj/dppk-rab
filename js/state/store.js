@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202714';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202714';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202714';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202716';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202716';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202716';
 
 class Store {
   constructor() {

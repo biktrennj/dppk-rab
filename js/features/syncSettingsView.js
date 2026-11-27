@@ -4,10 +4,11 @@
  * secara langsung (2 arah) oleh banyak pengguna.
  */
 
-import { store } from '../state/store.js?v=202714';
-import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202714';
-import { showToast } from '../components/toast.js?v=202714';
-import { escapeHtml } from '../utils/formatters.js?v=202714';
+import { store } from '../state/store.js?v=202716';
+import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202716';
+import { openConfirmModal } from '../components/modal.js?v=202716';
+import { showToast } from '../components/toast.js?v=202716';
+import { escapeHtml } from '../utils/formatters.js?v=202716';
 
 export function renderSyncSettingsView(container) {
   const settings = store.settings;
@@ -151,11 +152,18 @@ export function renderSyncSettingsView(container) {
   });
 
   container.querySelector('#btn-reset-seed')?.addEventListener('click', () => {
-    if (confirm('Reset data lokal ke data awal sesuai file Google Spreadsheet Anda?')) {
-      store.resetToSeedData();
-      showToast('Data berhasil di-reset ke data awal Spreadsheet!', 'info');
-      renderSyncSettingsView(container);
-    }
+    openConfirmModal({
+      title: 'Reset Seluruh Data Perencanaan?',
+      messageHtml: 'Apakah Anda yakin ingin me-reset seluruh data DPPK & RAB kembali ke kondisi kosong awal?',
+      targetName: `${store.state.programs.length} Program • ${store.state.kegiatans.length} Kegiatan • ${store.state.rabItems.length} Item RAB`,
+      warningText: 'Perhatian: Tindakan ini akan mengosongkan data DPPK dan RAB saat ini.',
+      confirmText: 'Ya, Reset Data',
+      onConfirm: () => {
+        store.resetToSeedData();
+        showToast('Data berhasil di-reset ke data awal!', 'info');
+        renderSyncSettingsView(container);
+      }
+    });
   });
 
   container.querySelector('#btn-copy-gas-code')?.addEventListener('click', () => {
