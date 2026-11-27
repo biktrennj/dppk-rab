@@ -135,7 +135,9 @@ function readAllFromSheets(ss) {
   let masterData = null;
   if (masterSheet && masterSheet.getLastRow() >= 2) {
     try {
-      const rawJson = masterSheet.getRange(2, 1).getValue();
+      const numRows = masterSheet.getLastRow() - 1;
+      const chunkVals = masterSheet.getRange(2, 1, numRows, 1).getValues();
+      const rawJson = chunkVals.map(function(r) { return r[0] || ''; }).join('');
       if (rawJson) masterData = JSON.parse(rawJson);
     } catch (e) {}
   }
@@ -242,15 +244,32 @@ function writeAllToSheets(ss, data) {
     rabSheet.getRange(3, 1, rabMatrix.length, 14).setValues(rabMatrix);
   }
 
-  // 3. Simpan state JSON & Master Data di sheet MASTER (tersembunyi) agar metadata seperti multi-date array terjaga 100%
+  // 3. Simpan metadata Master Data (Users & Katalog Custom Ops) di sheet MASTER (tersembunyi)
+  // Dilengkapi pemecah otomatis (chunking 45.000 karakter per baris) agar tidak pernah terkena limit 50.000 karakter/sel
   if (data.appState) {
     let masterSheet = ss.getSheetByName(SHEET_MASTER);
     if (!masterSheet) {
       masterSheet = ss.insertSheet(SHEET_MASTER);
       masterSheet.hideSheet();
     }
+    const lastMasterRow = Math.max(masterSheet.getLastRow(), 2);
+    masterSheet.getRange(1, 1, lastMasterRow, 2).clearContent();
     masterSheet.getRange(1, 1, 1, 2).setValues([['APP_STATE_JSON', 'UPDATED_AT']]);
-    masterSheet.getRange(2, 1, 1, 2).setValues([[JSON.stringify(data.appState), new Date().toISOString()]]);
+
+    const fullJson = JSON.stringify(data.appState);
+    const chunkSize = 45000;
+    const nowIso = new Date().toISOString();
+    const chunkRows = [];
+    for (let offset = 0; offset < fullJson.length; offset += chunkSize) {
+      chunkRows.push([
+        fullJson.slice(offset, offset + chunkSize),
+        offset === 0 ? nowIso : ''
+      ]);
+    }
+    if (chunkRows.length === 0) {
+      chunkRows.push(['{}', nowIso]);
+    }
+    masterSheet.getRange(2, 1, chunkRows.length, 2).setValues(chunkRows);
   }
 
   SpreadsheetApp.flush();

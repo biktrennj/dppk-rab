@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202711';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202711';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202711';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202712';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202712';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202712';
 
 class Store {
   constructor() {
@@ -1017,12 +1017,14 @@ class Store {
       }
     }
 
-    // Jangan simpan 3.412 item katalogSheet ke dalam JSON cell MASTER agar tidak melebihi batas karakter 50.000 per sel Google Sheet
+    // Hanya simpan metadata ringan (Users & Katalog Custom Ops) ke dalam sel JSON sheet MASTER
+    // agar tidak pernah melebihi batas maksimum 50.000 karakter per sel di Google Sheets.
+    // Seluruh data Program, Kegiatan, dan RAB sudah ditulis lengkap ke sheet DPPK & sheet RAB.
     const cleanStateForMaster = {
-      ...this.state,
       master: {
-        ...this.state.master,
-        katalogSheet: undefined
+        users: this.getUsers(),
+        usersUpdatedAt: this.state.master?.usersUpdatedAt || Date.now(),
+        katalogCustomOps: this.state.master?.katalogCustomOps || undefined
       }
     };
 
