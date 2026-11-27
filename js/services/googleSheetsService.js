@@ -3,15 +3,20 @@
  * - Read publik via Google Visualization JSONP / CSV / Apps Script Web App
  * - Write multi-user via Google Apps Script Web App (POST)
  * - Export & Import Excel/CSV/JSON lokal
+ *
+ * Catatan Penting Sinkronisasi 2 Arah:
+ * Saat menarik data (pullFromGoogleSheets), baris nyata pada sheet `DPPK` dan `RAB`
+ * selalu dijadikan sumber utama (Source of Truth) agar setiap perubahan/editan manual
+ * langsung di Google Spreadsheet terbaca 100% ke dalam aplikasi.
  */
 
-import { store } from '../state/store.js?v=202709';
-import { INITIAL_SEED_DATA } from '../config/constants.js?v=202709';
-import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202709';
+import { store } from '../state/store.js?v=202710';
+import { INITIAL_SEED_DATA } from '../config/constants.js?v=202710';
+import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202710';
 
 /**
  * Mengambil data dari Google Sheets:
- * 1. Jika GAS Web App URL sudah disetel, ambil dari endpoint GAS (mendukung full state + sheet).
+ * 1. Jika GAS Web App URL sudah disetel, ambil dari endpoint GAS (mendukung DPPK, RAB, KATALOG, & MASTER).
  * 2. Jika belum disetel, ambil langsung dari Google Sheets publik via Google Visualization JSONP (tanpa CORS error!).
  */
 export async function pullFromGoogleSheets() {
@@ -34,19 +39,46 @@ export async function pullFromGoogleSheets() {
         store.setKatalogSheet(json.data.katalogRows);
       }
 
-      if (json.data && json.data.masterData && json.data.masterData.programs) {
-        if (Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
-          json.data.masterData.master = json.data.masterData.master || {};
-          json.data.masterData.master.katalogSheet = json.data.katalogRows;
-        }
-        store.replaceStateFromCloud(json.data.masterData);
-        return { source: 'gas-full', message: 'Data DPPK, RAB & Katalog berhasil disinkronkan dari Google Sheets.' };
-      }
-
       if (json.data) {
-        const reconstructed = reconstructStateFromSheetRows(json.data.dppkRows || [], json.data.rabRows || []);
-        store.replaceStateFromCloud(reconstructed);
-        return { source: 'gas-rows', message: 'Data tabel DPPK & RAB berhasil dimuat dari Google Sheets.' };
+        const dppkRows = Array.isArray(json.data.dppkRows) ? json.data.dppkRows : [];
+        const rabRows = Array.isArray(json.data.rabRows) ? json.data.rabRows : [];
+        const cloudMasterData = json.data.masterData || null;
+
+        // SELALU utamakan rekonstruksi dari baris nyata sheet DPPK & RAB apabila sheet memiliki isi,
+        // sehingga setiap editan manual langsung di Google Spreadsheet (Indikator, Sasaran, Nama, Tanggal, Anggaran RAB)
+        // langsung masuk ke aplikasi dan tidak tertimpa snapshot lama di sheet MASTER.
+        if (dppkRows.length > 0 || rabRows.length > 0) {
+          const reconstructed = reconstructStateFromSheetRows(dppkRows, rabRows, cloudMasterData);
+          if (Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
+            reconstructed.master.katalogSheet = json.data.katalogRows;
+          }
+          store.replaceStateFromCloud(reconstructed);
+          return {
+            source: 'gas-sheet-rows',
+            message: `Berhasil menarik ${reconstructed.programs.length} Program, ${reconstructed.kegiatans.length} Kegiatan, dan ${reconstructed.rabItems.length} Item RAB dari Google Sheets!`
+          };
+        }
+
+        // Fallback jika sheet DPPK & RAB kosong tetapi ada cadangan di sheet MASTER
+        if (cloudMasterData && Array.isArray(cloudMasterData.programs)) {
+          if (Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
+            cloudMasterData.master = cloudMasterData.master || {};
+            cloudMasterData.master.katalogSheet = json.data.katalogRows;
+          }
+          store.replaceStateFromCloud(cloudMasterData);
+          return {
+            source: 'gas-master-fallback',
+            message: 'Data DPPK & RAB berhasil dipulihkan dari sheet MASTER Google Sheets.'
+          };
+        }
+
+        // Jika keduanya kosong
+        const emptyState = reconstructStateFromSheetRows([], [], cloudMasterData);
+        store.replaceStateFromCloud(emptyState);
+        return {
+          source: 'gas-empty',
+          message: 'Google Sheet terhubung (belum ada baris di sheet DPPK & RAB).'
+        };
       }
     }
 
@@ -62,7 +94,7 @@ export async function pullFromGoogleSheets() {
 
     const dppkRows = parseGvizDppk(dppkTable);
     const rabRows = parseGvizRab(rabTable);
-    const reconstructed = reconstructStateFromSheetRows(dppkRows, rabRows);
+    const reconstructed = reconstructStateFromSheetRows(dppkRows, rabRows, null);
 
     store.replaceStateFromCloud(reconstructed);
     return {
@@ -82,7 +114,7 @@ export async function pullFromGoogleSheets() {
 export async function pushToGoogleSheets() {
   const { gasWebAppUrl } = store.settings;
   if (!gasWebAppUrl || !gasWebAppUrl.trim().startsWith('https://script.google.com')) {
-    throw new Error('URL Web App Google Apps Script belum dipasang. Buka menu "Koneksi Sheet" untuk menyalin script 1-klik.');
+    throw new Error('URL Web App Google Apps Script belum dipasang. Buka menu "Pengaturan" untuk menyalin script 1-klik.');
   }
 
   store.settings.lastSyncStatus = 'syncing';
@@ -188,7 +220,7 @@ function parseGvizDppk(table) {
     const anggaran = getCellNum(c[8]);
 
     // Skip baris header jika terbaca
-    if (satker.toUpperCase() === 'SATUAN KERJA' || program.toUpperCase() === 'PROGRAM') continue;
+    if (satker.toUpperCase() === 'SATUAN KERJA' || program.toUpperCase() === 'PROGRAM' || kegiatan.toUpperCase() === 'KEGIATAN') continue;
     if (!satker && !program && !kegiatan) continue;
 
     rows.push({ no, satker, subSatker, program, kegiatan, indikator, sasaran, waktu, anggaran });
@@ -216,7 +248,11 @@ function parseGvizRab(table) {
     const hargaSatuan = getCellNum(c[12]);
     const jumlah = getCellNum(c[13]);
 
-    if (satker.toUpperCase() === 'SATUAN KERJA' || kuantitasKet.toUpperCase() === 'KET') continue;
+    if (
+      satker.toUpperCase() === 'SATUAN KERJA' ||
+      kuantitasKet.toUpperCase() === 'KET' ||
+      String(c[7]?.v || '').toUpperCase() === 'JML'
+    ) continue;
     if (!kegiatan && !itemBelanja) continue;
 
     rows.push({
@@ -227,105 +263,329 @@ function parseGvizRab(table) {
   return rows;
 }
 
+function normalizeText(str) {
+  return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 /**
- * Merekonstruksi struktur relasional (Program -> Kegiatan -> RAB) dari baris-baris datar Google Sheet
+ * Merekonstruksi struktur relasional (Program -> Kegiatan -> RAB) langsung dari baris-baris
+ * Google Sheet `DPPK` dan `RAB`, sambil mempertahankan data Users & Katalog dari `cloudMasterData`.
  */
-export function reconstructStateFromSheetRows(dppkRows, rabRows) {
+export function reconstructStateFromSheetRows(dppkRows = [], rabRows = [], cloudMasterData = null) {
   const baseMaster = JSON.parse(JSON.stringify(INITIAL_SEED_DATA.master));
+
+  // Pertahankan daftar Users & metadata dari sheet MASTER jika tersedia
+  if (cloudMasterData && cloudMasterData.master) {
+    if (Array.isArray(cloudMasterData.master.users) && cloudMasterData.master.users.length > 0) {
+      baseMaster.users = cloudMasterData.master.users;
+      baseMaster.usersUpdatedAt = cloudMasterData.master.usersUpdatedAt || 0;
+    }
+    if (Array.isArray(cloudMasterData.master.katalogSheet) && cloudMasterData.master.katalogSheet.length > 0) {
+      baseMaster.katalogSheet = cloudMasterData.master.katalogSheet;
+    }
+  }
+
+  const katalogList = store.getKatalogList();
+  const katalogMapByName = new Map();
+  for (const kat of katalogList) {
+    if (kat && kat.nama) {
+      katalogMapByName.set(normalizeText(kat.nama), kat);
+    }
+  }
+
   const programs = [];
   const kegiatans = [];
   const rabItems = [];
 
+  function findOrCreateProgram(rawProgText) {
+    const cleanText = String(rawProgText || '').trim();
+    if (!cleanText) return null;
+
+    const normTarget = normalizeText(cleanText);
+    // Cek kecocokan nama program secara penuh
+    let existing = programs.find(p => normalizeText(p.nama) === normTarget);
+    if (existing) return existing;
+
+    // Cek kecocokan tanpa nomor awalan (misal "1. Fasilitasi..." vs "Fasilitasi...")
+    const cleanWithoutCode = cleanText.replace(/^(\d+)\.?\s*/, '').trim();
+    const normWithoutCode = normalizeText(cleanWithoutCode);
+    if (normWithoutCode) {
+      existing = programs.find(p => normalizeText(p.nama.replace(/^(\d+)\.?\s*/, '')) === normWithoutCode);
+      if (existing) return existing;
+    }
+
+    const codeMatch = cleanText.match(/^(\d+)/);
+    const kode = codeMatch ? codeMatch[1] : String(programs.length + 1);
+    const formattedNama = /^\d+\./.test(cleanText)
+      ? cleanText
+      : `${kode}. ${cleanWithoutCode || cleanText}`;
+
+    const newProg = {
+      id: generateId('prog'),
+      kode,
+      nama: formattedNama
+    };
+    programs.push(newProg);
+    return newProg;
+  }
+
   let currentProgram = null;
 
+  // ==========================================================================
+  // 1. PARSE BARIS SHEET DPPK (MENDUKUNG BARIS PROGRAM TERPISAH MAUPUN GABUNG)
+  // ==========================================================================
   for (const row of dppkRows) {
-    // Jika baris ini memiliki kolom PROGRAM terisi dan KEGIATAN kosong -> baris Program
-    if (row.program && !row.kegiatan) {
-      const codeMatch = row.program.match(/^(\d+)/);
-      const kode = codeMatch ? codeMatch[1] : String(programs.length + 1);
-      currentProgram = {
-        id: generateId('prog'),
-        kode,
-        satker: row.satker || 'Bidang I Putra',
-        subSatker: row.subSatker || 'Kasi. Pengajian dan Kegiatan Belajar',
-        nama: row.program.trim()
-      };
-      programs.push(currentProgram);
+    const rawProg = String(row.program || '').trim();
+    const rawKeg = String(row.kegiatan || '').trim();
+    const rawSatker = String(row.satker || '').trim();
+    const rawSubSatker = String(row.subSatker || '').trim();
+
+    if (
+      rawSatker.toUpperCase() === 'SATUAN KERJA' ||
+      rawProg.toUpperCase() === 'PROGRAM' ||
+      rawKeg.toUpperCase() === 'KEGIATAN'
+    ) {
       continue;
     }
 
-    // Jika baris Kegiatan
-    if (row.kegiatan) {
-      if (!currentProgram) {
-        currentProgram = {
-          id: generateId('prog'),
-          kode: '1',
-          satker: row.satker || 'Bidang I Putra',
-          subSatker: row.subSatker || 'Kasi. Pengajian dan Kegiatan Belajar',
-          nama: row.program || '1. Program Utama'
-        };
-        programs.push(currentProgram);
+    // A. Jika baris ini adalah Baris Header Program (Kolom PROGRAM terisi, Kolom KEGIATAN kosong)
+    if (rawProg && !rawKeg) {
+      currentProgram = findOrCreateProgram(rawProg);
+      continue;
+    }
+
+    // B. Jika baris ini memiliki Kolom KEGIATAN terisi
+    if (rawKeg) {
+      // Jika pada baris kegiatan ini kolom PROGRAM juga ikut diisi oleh user di Google Sheet:
+      if (rawProg) {
+        currentProgram = findOrCreateProgram(rawProg);
       }
 
-      if (row.satker && !currentProgram.satker) currentProgram.satker = row.satker;
-      if (row.subSatker && !currentProgram.subSatker) currentProgram.subSatker = row.subSatker;
+      // Jika belum ada currentProgram, coba deteksi dari kode awalan kegiatan (misal "2.1. ..." -> Program "2")
+      if (!currentProgram) {
+        const prefixMatch = rawKeg.match(/^(\d+)\.(\d+)/);
+        if (prefixMatch) {
+          const progCode = prefixMatch[1];
+          currentProgram = programs.find(p => String(p.kode) === progCode) ||
+            findOrCreateProgram(`${progCode}. Program ${progCode}`);
+        } else {
+          currentProgram = findOrCreateProgram('1. Program Utama');
+        }
+      }
 
-      const kegName = row.kegiatan.trim();
-      const codeMatch = kegName.match(/^(\d+\.\d+)/);
-      const kode = codeMatch ? codeMatch[1] : `${currentProgram.kode}.${kegiatans.length + 1}`;
+      // Tentukan kode kegiatan (misal "1.1")
+      const codeMatch = rawKeg.match(/^(\d+\.\d+)/) || String(row.no || '').trim().match(/^(\d+\.\d+)/);
+      const siblingCount = kegiatans.filter(k => k.programId === currentProgram.id).length;
+      const kode = codeMatch ? codeMatch[1] : `${currentProgram.kode}.${siblingCount + 1}`;
+
+      const cleanKegWithoutCode = rawKeg.replace(new RegExp(`^${kode.replace('.', '\\.')}\\.?\\s*`), '').trim();
+      const formattedKegNama = `${kode}. ${cleanKegWithoutCode || rawKeg}`;
       const tanggalList = parseSheetDateStringToList(row.waktu);
-
-      // Pastikan satker & subSatker terdaftar di Master
-      ensureSatkerInMaster(baseMaster, row.satker, row.subSatker);
 
       kegiatans.push({
         id: generateId('keg'),
         programId: currentProgram.id,
         kode,
-        satker: row.satker || currentProgram.satker,
-        subSatker: row.subSatker || currentProgram.subSatker,
-        nama: kegName,
-        indikator: row.indikator || '',
-        sasaran: row.sasaran || '',
+        satker: rawSatker,
+        subSatker: rawSubSatker,
+        nama: formattedKegNama,
+        indikator: String(row.indikator || '').trim(),
+        sasaran: String(row.sasaran || '').trim(),
         tanggalList
       });
     }
   }
 
-  for (const r of rabRows) {
-    const cleanKegName = (r.kegiatan || '').replace(/\s+/g, ' ').trim().toLowerCase();
-    let matchedKeg = kegiatans.find(
-      k => k.nama.replace(/\s+/g, ' ').trim().toLowerCase() === cleanKegName
-    );
+  // Helper untuk mencocokkan Kegiatan dari baris RAB secara akurat (memperhatikan Satker & Sub Satker)
+  function findMatchingKegiatanForRabRow(r) {
+    const rSatker = normalizeText(r.satker);
+    const rSubSatker = normalizeText(r.subSatker);
+    const rKegName = normalizeText(r.kegiatan);
+    const rKegWithoutCode = normalizeText(String(r.kegiatan || '').replace(/^\d+\.\d+\.?\s*/, ''));
+    const codePrefixMatch = String(r.kegiatan || '').trim().match(/^(\d+\.\d+)/);
+    const rKode = codePrefixMatch ? codePrefixMatch[1] : '';
 
-    if (!matchedKeg && cleanKegName) {
-      const codePrefix = cleanKegName.match(/^(\d+\.\d+)/);
-      if (codePrefix) {
-        matchedKeg = kegiatans.find(k => k.kode === codePrefix[1]);
+    const isNameOrCodeMatch = (k) => {
+      const kName = normalizeText(k.nama);
+      const kWithoutCode = normalizeText(String(k.nama || '').replace(/^\d+\.\d+\.?\s*/, ''));
+      if (rKegName && kName === rKegName) return true;
+      if (rKegWithoutCode && kWithoutCode === rKegWithoutCode) return true;
+      if (rKode && k.kode === rKode) return true;
+      return false;
+    };
+
+    // Prioritas 1: Cocok Satker + Sub Satker + Nama/Kode Kegiatan
+    let found = kegiatans.find(k =>
+      (!rSatker || normalizeText(k.satker) === rSatker) &&
+      (!rSubSatker || normalizeText(k.subSatker) === rSubSatker) &&
+      isNameOrCodeMatch(k)
+    );
+    if (found) return found;
+
+    // Prioritas 2: Cocok Sub Satker + Nama/Kode Kegiatan
+    if (rSubSatker) {
+      found = kegiatans.find(k => normalizeText(k.subSatker) === rSubSatker && isNameOrCodeMatch(k));
+      if (found) return found;
+    }
+
+    // Prioritas 3: Cocok Satker + Nama/Kode Kegiatan
+    if (rSatker) {
+      found = kegiatans.find(k => normalizeText(k.satker) === rSatker && isNameOrCodeMatch(k));
+      if (found) return found;
+    }
+
+    // Prioritas 4: Cocok Nama Kegiatan persis (tanpa syarat Satker jika Satker di RAB kosong)
+    if (rKegName) {
+      found = kegiatans.find(k => normalizeText(k.nama) === rKegName || (rKegWithoutCode && normalizeText(k.nama.replace(/^\d+\.\d+\.?\s*/, '')) === rKegWithoutCode));
+      if (found) return found;
+    }
+
+    // Prioritas 5: Cocok Kode Kegiatan saja
+    if (rKode) {
+      found = kegiatans.find(k => k.kode === rKode);
+      if (found) return found;
+    }
+
+    // Prioritas 6: Jika di Sheet RAB ada nama kegiatan baru yang belum ditulis di Sheet DPPK,
+    // buatkan Kegiatan baru secara otomatis agar tidak salah masuk ke kegiatan pertama!
+    if (String(r.kegiatan || '').trim()) {
+      const progForRab = findOrCreateProgram(r.program || '1. Program Utama');
+      const siblingCount = kegiatans.filter(k => k.programId === progForRab.id).length;
+      const newKode = rKode || `${progForRab.kode}.${siblingCount + 1}`;
+      const cleanName = String(r.kegiatan).trim().replace(new RegExp(`^${newKode.replace('.', '\\.')}\\.?\\s*`), '').trim();
+      const newKeg = {
+        id: generateId('keg'),
+        programId: progForRab.id,
+        kode: newKode,
+        satker: String(r.satker || '').trim(),
+        subSatker: String(r.subSatker || '').trim(),
+        nama: `${newKode}. ${cleanName || r.kegiatan}`,
+        indikator: '',
+        sasaran: '',
+        tanggalList: parseSheetDateStringToList(r.tanggal)
+      };
+      kegiatans.push(newKeg);
+      return newKeg;
+    }
+
+    return kegiatans[0] || null;
+  }
+
+  // ==========================================================================
+  // 2. PARSE BARIS SHEET RAB & SINKRONKAN TANGGAL SERTA DATE ALLOCATIONS
+  // ==========================================================================
+  for (const r of rabRows) {
+    const rawItemName = String(r.itemBelanja || '').trim();
+    const rawKegName = String(r.kegiatan || '').trim();
+    if (!rawItemName && !rawKegName) continue;
+
+    const matchedKeg = findMatchingKegiatanForRabRow(r);
+    if (!matchedKeg) continue;
+
+    const parsedRabDates = parseSheetDateStringToList(r.tanggal);
+
+    // Jika di Sheet RAB terdapat tanggal pelaksanaan yang belum ada di tanggalList Kegiatan DPPK,
+    // gabungkan otomatis agar jadwal Kegiatan di DPPK, RAB, dan Kalender Kerja 100% sinkron!
+    if (parsedRabDates.length > 0) {
+      matchedKeg.tanggalList = [...new Set([...(matchedKeg.tanggalList || []), ...parsedRabDates])].sort();
+    } else if (!Array.isArray(matchedKeg.tanggalList) || matchedKeg.tanggalList.length === 0) {
+      matchedKeg.tanggalList = ['2027-01-10'];
+    }
+
+    const kegDates = matchedKeg.tanggalList;
+    const activeDatesForRow = parsedRabDates.length > 0 ? parsedRabDates : [...kegDates];
+
+    const rawQty = Number(r.kuantitasJml) || 1;
+    const rawFreq = Number(r.frekuensiJml) || activeDatesForRow.length || 1;
+    const rawVol = Number(r.volume) || (rawQty * rawFreq);
+    const hargaSatuan = Number(r.hargaSatuan) || 0;
+    const kuantitasKet = String(r.kuantitasKet || 'Orang').trim() || 'Orang';
+    const frekuensiKet = String(r.frekuensiKet || 'Kali').trim() || 'Kali';
+
+    // Deteksi jenis belanja (Barang / Jasa) dari Katalog 3.412 item
+    const matchedKatalog = katalogMapByName.get(normalizeText(rawItemName));
+    const jenisBelanja = matchedKatalog && matchedKatalog.jenis ? matchedKatalog.jenis : 'Barang';
+
+    // Hitung alokasi kuantitas per tanggal aktif pada baris ini
+    // Jika kuantitas seragam (Volume == Qty * Jumlah Tanggal Aktif), setiap tanggal aktif mendapat qty = rawQty.
+    // Jika baris ini merupakan rekap non-seragam (Frekuensi = 1 tapi Tanggal Aktif > 1), bagi rata atau gunakan rincian dari cloudMasterData jika cocok.
+    const perDateQtyMap = new Map();
+    if (activeDatesForRow.length > 1 && rawFreq === 1 && rawVol === rawQty && rawQty >= activeDatesForRow.length) {
+      const baseQty = Math.floor(rawQty / activeDatesForRow.length);
+      let remainder = rawQty - (baseQty * activeDatesForRow.length);
+      for (const d of activeDatesForRow) {
+        perDateQtyMap.set(d, baseQty + (remainder > 0 ? 1 : 0));
+        if (remainder > 0) remainder--;
+      }
+    } else {
+      for (const d of activeDatesForRow) {
+        perDateQtyMap.set(d, rawQty);
       }
     }
 
-    if (!matchedKeg && kegiatans.length > 0) {
-      matchedKeg = kegiatans[0];
-    }
+    // Cek apakah baris ini adalah kelanjutan tanggal dari item RAB yang sama pada kegiatan yang sama
+    // (Misalnya jika user menulis beberapa baris terpisah per tanggal di Sheet RAB untuk item belanja yang sama)
+    const existingSameItem = rabItems.find(it =>
+      it.kegiatanId === matchedKeg.id &&
+      normalizeText(it.itemBelanja) === normalizeText(rawItemName) &&
+      Number(it.hargaSatuan) === hargaSatuan &&
+      normalizeText(it.kuantitasKet) === normalizeText(kuantitasKet) &&
+      activeDatesForRow.every(d => {
+        const alloc = (it.dateAllocations || []).find(a => a.date === d);
+        return !alloc || !alloc.enabled;
+      })
+    );
 
-    if (matchedKeg) {
-      const kegDates = matchedKeg.tanggalList || [];
-      const parsedRabDates = parseSheetDateStringToList(r.tanggal);
-      const isAllDates = Number(r.frekuensiJml) === kegDates.length && kegDates.length > 1;
+    if (existingSameItem) {
+      // Gabungkan alokasi tanggal baru ke dalam item RAB yang sudah ada
+      const allocMap = new Map((existingSameItem.dateAllocations || []).map(a => [a.date, a]));
+      for (const d of kegDates) {
+        if (perDateQtyMap.has(d)) {
+          allocMap.set(d, {
+            date: d,
+            enabled: true,
+            qty: perDateQtyMap.get(d)
+          });
+        } else if (!allocMap.has(d)) {
+          allocMap.set(d, {
+            date: d,
+            enabled: false,
+            qty: rawQty
+          });
+        }
+      }
+      existingSameItem.dateAllocations = kegDates.map(d => allocMap.get(d));
+    } else {
+      const dateAllocations = kegDates.map(d => ({
+        date: d,
+        enabled: perDateQtyMap.has(d),
+        qty: perDateQtyMap.has(d) ? perDateQtyMap.get(d) : rawQty
+      }));
 
       rabItems.push({
         id: generateId('rab'),
         kegiatanId: matchedKeg.id,
-        waktuMode: isAllDates ? 'all' : (parsedRabDates.length === 1 ? 'single' : 'all'),
-        selectedDates: isAllDates ? [...kegDates] : (parsedRabDates.length > 0 ? parsedRabDates : [...kegDates]),
-        tanggalLabel: r.tanggal || (isAllDates ? `Semua Waktu Pelaksanaan (${kegDates.length} Tanggal)` : ''),
-        itemBelanja: r.itemBelanja || 'Item Belanja',
-        kuantitasJml: Number(r.kuantitasJml) || 0,
-        kuantitasKet: r.kuantitasKet || 'Orang',
-        frekuensiJml: Number(r.frekuensiJml) || 1,
-        frekuensiKet: r.frekuensiKet || 'Kali',
-        hargaSatuan: Number(r.hargaSatuan) || 0
+        itemBelanja: rawItemName || 'Item Belanja',
+        jenisBelanja,
+        kuantitasJml: rawQty,
+        kuantitasKet,
+        frekuensiJml: activeDatesForRow.length,
+        frekuensiKet,
+        hargaSatuan,
+        dateAllocations
+      });
+    }
+  }
+
+  // Pastikan seluruh dateAllocations item RAB sinkron apabila kegiatan mendapat tambahan tanggal dari baris RAB berikutnya
+  for (const item of rabItems) {
+    const keg = kegiatans.find(k => k.id === item.kegiatanId);
+    if (keg && Array.isArray(keg.tanggalList)) {
+      const allocMap = new Map((item.dateAllocations || []).map(a => [a.date, a]));
+      const defaultQty = Number(item.kuantitasJml) || 1;
+      item.dateAllocations = keg.tanggalList.map(d => {
+        if (allocMap.has(d)) return allocMap.get(d);
+        return { date: d, enabled: false, qty: defaultQty };
       });
     }
   }
@@ -336,18 +596,6 @@ export function reconstructStateFromSheetRows(dppkRows, rabRows) {
     kegiatans,
     rabItems
   };
-}
-
-function ensureSatkerInMaster(master, satkerNama, subSatkerNama) {
-  if (!satkerNama) return;
-  let satker = master.satkerList.find(s => s.nama.toLowerCase() === satkerNama.toLowerCase());
-  if (!satker) {
-    satker = { id: generateId('satker'), nama: satkerNama, subSatkers: [] };
-    master.satkerList.push(satker);
-  }
-  if (subSatkerNama && !satker.subSatkers.includes(subSatkerNama)) {
-    satker.subSatkers.push(subSatkerNama);
-  }
 }
 
 /**

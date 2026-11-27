@@ -5,8 +5,8 @@
  * 2. Tabel Katalog Barang & Jasa dari Sheet KATALOG (3.412+ Item) lengkap dengan Search & Pagination
  */
 
-import { store } from '../state/store.js?v=202709';
-import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202709';
+import { store } from '../state/store.js?v=202710';
+import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202710';
 
 let masterKatalogState = {
   search: '',

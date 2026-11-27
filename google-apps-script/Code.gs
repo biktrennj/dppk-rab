@@ -104,10 +104,14 @@ function readAllFromSheets(ss) {
   }
 
   const rabRows = [];
-  if (rabSheet && rabSheet.getLastRow() >= 3) {
-    const values = rabSheet.getRange(3, 1, rabSheet.getLastRow() - 2, 14).getDisplayValues();
+  if (rabSheet && rabSheet.getLastRow() >= 2) {
+    const values = rabSheet.getRange(2, 1, rabSheet.getLastRow() - 1, 14).getDisplayValues();
     for (let i = 0; i < values.length; i++) {
       const r = values[i];
+      const colSatker = String(r[1] || '').trim().toUpperCase();
+      const colQtyJml = String(r[7] || '').trim().toUpperCase();
+      const colQtyKet = String(r[8] || '').trim().toUpperCase();
+      if (colSatker === 'SATUAN KERJA' || colQtyJml === 'JML' || colQtyKet === 'KET') continue;
       if (!r[4] && !r[6]) continue;
       rabRows.push({
         no: r[0],

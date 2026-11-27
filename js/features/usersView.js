@@ -6,11 +6,11 @@
  * - Dilengkapi 3 Kartu Shape KPI (Total Users, Kategori Admin, Kategori Reader) & Filter
  */
 
-import { store } from '../state/store.js?v=202709';
-import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202709';
-import { openModal } from '../components/modal.js?v=202709';
-import { showToast } from '../components/toast.js?v=202709';
-import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202709';
+import { store } from '../state/store.js?v=202710';
+import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202710';
+import { openModal } from '../components/modal.js?v=202710';
+import { showToast } from '../components/toast.js?v=202710';
+import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202710';
 
 function autoSyncUsersToCloud() {
   if (store.settings.gasWebAppUrl) {

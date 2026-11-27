@@ -7,8 +7,8 @@
  * - Klik baris atau centang item lalu klik "Pilih Item Katalog"
  */
 
-import { store } from '../state/store.js?v=202709';
-import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202709';
+import { store } from '../state/store.js?v=202710';
+import { formatRupiah, escapeHtml } from '../utils/formatters.js?v=202710';
 
 export function openKatalogPickerModal({ currentValue = '', onSelect }) {
   const existing = document.getElementById('katalog-picker-overlay');
