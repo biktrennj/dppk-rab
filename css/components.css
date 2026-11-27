@@ -1296,15 +1296,16 @@ textarea.form-control {
   box-shadow: 0 2px 8px rgba(79, 70, 229, 0.28);
 }
 
-/* Grid Kalender 7 Kolom */
+/* Grid Kalender 7 Kolom (Selalu Pas 7 Hari MINGGU-SABTU Tanpa Terpotong di Semua Ukuran Layar) */
 .kal-grid-wrapper {
   width: 100%;
-  overflow-x: auto;
+  overflow-x: hidden;
 }
 
 .kal-weekdays-header {
   display: grid;
-  grid-template-columns: repeat(7, minmax(105px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: 100%;
   text-align: center;
   padding: 8px 0 10px;
 }
@@ -1312,9 +1313,14 @@ textarea.form-control {
 .kal-weekday {
   font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--slate-500);
   text-transform: uppercase;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 2px;
 }
 
 .kal-weekday.is-friday {
@@ -1323,7 +1329,8 @@ textarea.form-control {
 
 .kal-days-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(105px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: 100%;
   border-top: 1px solid var(--slate-200);
   border-left: 1px solid var(--slate-200);
   border-radius: 10px;
@@ -1332,7 +1339,8 @@ textarea.form-control {
 
 .kal-day-cell {
   min-height: 92px;
-  padding: 10px 8px;
+  min-width: 0;
+  padding: 10px 6px;
   border-right: 1px solid var(--slate-200);
   border-bottom: 1px solid var(--slate-200);
   display: flex;
@@ -1390,11 +1398,17 @@ textarea.form-control {
   font-size: 10px;
   color: var(--slate-400);
   font-weight: 500;
+  text-align: center;
+  line-height: 1.2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kal-day-event-pill {
   margin-top: 3px;
-  padding: 2px 10px;
+  padding: 2px 8px;
   border-radius: 99px;
   background: #e0e7ff;
   border: 1px solid #c7d2fe;
@@ -1402,6 +1416,9 @@ textarea.form-control {
   font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Mode Tahunan (12 Bulan) */
@@ -1607,11 +1624,27 @@ textarea.form-control {
     font-size: 21px;
   }
   .kal-board-card {
-    padding: 14px 12px;
+    padding: 14px 10px;
+  }
+  .kal-weekday {
+    font-size: 9px;
+    letter-spacing: 0.02em;
   }
   .kal-day-cell {
-    min-height: 76px;
-    padding: 6px 4px;
+    min-height: 74px;
+    padding: 6px 2px;
+  }
+  .kal-day-number {
+    font-size: 12.5px;
+    width: 25px;
+    height: 25px;
+  }
+  .kal-day-hijri {
+    font-size: 8.5px;
+  }
+  .kal-day-event-pill {
+    font-size: 8.5px;
+    padding: 1.5px 5px;
   }
 }
 
