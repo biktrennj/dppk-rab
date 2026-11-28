@@ -9,7 +9,7 @@
  *    dan SETIAP baris tanggal dapat di-EDIT (diubah tanggalnya) maupun di-HAPUS.
  */
 
-import { formatDateIndo } from '../utils/formatters.js?v=202723';
+import { formatDateIndo } from '../utils/formatters.js?v=202724';
 
 // Bulan libur: Maret (3) dan Agustus (8)
 const HOLIDAY_MONTHS = [3, 8];

@@ -4,11 +4,11 @@
  * - Konfigurasi Multi-User Read & Write Google Spreadsheet
  */
 
-import { store } from '../state/store.js?v=202723';
-import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202723';
-import { openConfirmModal } from '../components/modal.js?v=202723';
-import { showToast } from '../components/toast.js?v=202723';
-import { escapeHtml } from '../utils/formatters.js?v=202723';
+import { store } from '../state/store.js?v=202724';
+import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202724';
+import { openConfirmModal } from '../components/modal.js?v=202724';
+import { showToast } from '../components/toast.js?v=202724';
+import { escapeHtml } from '../utils/formatters.js?v=202724';
 
 export function renderSyncSettingsView(container) {
   const settings = store.settings;

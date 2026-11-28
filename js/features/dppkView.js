@@ -11,13 +11,13 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202723';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202723';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202723';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202723';
-import { showToast } from '../components/toast.js?v=202723';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202723';
-import { renderDppkKegiatanDetailSection } from './rabView.js?v=202723';
+import { store } from '../state/store.js?v=202724';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202724';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202724';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202724';
+import { showToast } from '../components/toast.js?v=202724';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202724';
+import { renderDppkKegiatanDetailSection } from './rabView.js?v=202724';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -35,6 +35,7 @@ const BULAN_OPTIONS = [
 ];
 
 let filterState = store.getUiState('dppkFilterState', {
+  mode: 'default',  // 'default' (1. Tabel DPPK Lengkap) | 'program' (2. Tabel Program)
   search: '',
   satker: '',
   subSatker: '',
@@ -42,6 +43,9 @@ let filterState = store.getUiState('dppkFilterState', {
   bulan: '',        // '' | '01'..'12'
   anggaran: ''      // '' | 'Beranggaran' | 'Non Anggaran'
 });
+if (filterState.mode !== 'default' && filterState.mode !== 'program') {
+  filterState.mode = 'default';
+}
 
 /**
  * Mengecek apakah sebuah kegiatan cocok dengan filter yang sedang aktif
@@ -139,6 +143,12 @@ function computeFilteredDppkData() {
 }
 
 export function renderDppkView(container, navigateToTab, options = {}) {
+  if (options && (options.mode === 'default' || options.mode === 'program')) {
+    filterState.mode = options.mode;
+  }
+  if (filterState.mode !== 'default' && filterState.mode !== 'program') {
+    filterState.mode = 'default';
+  }
   store.saveUiState('dppkFilterState', filterState);
 
   // Jika sedang membuka sub-halaman Detail Per Waktu Pelaksanaan (Per Kegiatan) di dalam menu DPPK:
@@ -209,8 +219,49 @@ export function renderDppkView(container, navigateToTab, options = {}) {
     </div>
   ` : '';
 
+  const isProgramMode = filterState.mode === 'program';
+
   container.innerHTML = `
     ${deadlineBannerHtml}
+
+    <!-- SWITCHER 2 TAMPILAN DPPK -->
+    <div class="surface-card" style="margin-bottom:16px;">
+      <div style="padding:13px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; background:var(--slate-50);">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="text-xs font-bold" style="color:var(--slate-600); text-transform:uppercase; margin-right:4px;">Pilih Tampilan DPPK:</span>
+
+          <button
+            type="button"
+            class="btn btn-sm ${!isProgramMode ? 'btn-primary' : 'btn-secondary'}"
+            data-switch-dppk-mode="default"
+          >
+            1. Tabel DPPK (${totalKegiatanCount} Kegiatan)
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-sm ${isProgramMode ? 'btn-primary' : 'btn-secondary'}"
+            data-switch-dppk-mode="program"
+          >
+            2. Tabel Program (${totalProgramCount} Program)
+          </button>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-export-dppk-csv">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Unduh CSV Tampilan Ini</span>
+          </button>
+          <button type="button" class="btn btn-indigo btn-sm" id="btn-add-program">
+            + Tambah Program
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-kegiatan">
+            + Tambah Kegiatan Baru
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- TOP FILTER CARD (6 FILTER SESUAI DESAIN GAMBAR) -->
     <div class="top-filter-card">
       <div class="top-filter-grid ${hasActiveFilter ? 'has-reset-btn' : ''}">
@@ -327,58 +378,97 @@ export function renderDppkView(container, navigateToTab, options = {}) {
       </div>
     </div>
 
-    <div class="surface-card">
-      <!-- HEADER & ACTION BUTTONS -->
-      <div class="card-header">
-        <div>
-          <h3 class="card-title">Tabel DPPK (Dokumen Perencanaan Program dan Kegiatan)</h3>
-          <p class="card-subtitle">Kolom Anggaran terhitung otomatis dari rincian RAB. Klik "+ Tambah Kegiatan Baru" untuk memilih jadwal multi-tanggal.</p>
+    ${!isProgramMode ? `
+      <div class="surface-card">
+        <!-- HEADER TABEL 1: TABEL DPPK -->
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">1. Tabel DPPK (Dokumen Perencanaan Program dan Kegiatan)</h3>
+            <p class="card-subtitle">Kolom Anggaran terhitung otomatis dari rincian RAB. Klik "+ Tambah Kegiatan Baru" untuk memilih jadwal multi-tanggal.</p>
+          </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-export-dppk-csv">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>Unduh CSV / Excel</span>
-          </button>
-          <button type="button" class="btn btn-indigo btn-sm" id="btn-add-program">
-            + Tambah Program
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-add-kegiatan">
-            + Tambah Kegiatan Baru
-          </button>
-        </div>
-      </div>
 
-      <!-- SPREADSHEET TABLE -->
-      <div class="table-responsive">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th style="width:48px;" class="text-center">NO</th>
-              <th style="min-width:135px;">SATUAN KERJA</th>
-              <th style="min-width:165px;">SUB SATUAN KERJA</th>
-              <th style="min-width:200px;">PROGRAM</th>
-              <th style="min-width:240px;">KEGIATAN</th>
-              <th style="${hasAnyIndikator ? 'min-width:190px;' : 'width:1%; white-space:nowrap;'}" class="${hasAnyIndikator ? '' : 'text-center'}">INDIKATOR CAPAIAN</th>
-              <th style="${hasAnySasaran ? 'min-width:125px;' : 'width:1%; white-space:nowrap;'}" class="${hasAnySasaran ? '' : 'text-center'}">SASARAN</th>
-              <th style="min-width:210px;">WAKTU PELAKSANAAN</th>
-              <th style="width:145px; white-space:nowrap;" class="text-right">ANGGARAN (RAB)</th>
-              <th style="width:115px; white-space:nowrap;" class="text-center">AKSI</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${renderDppkRowsHtml(programEntries, hasAnyIndikator, hasAnySasaran)}
-          </tbody>
-          <tfoot>
-            <tr style="background:var(--slate-100); font-weight:800;">
-              <td colspan="8" class="text-right">TOTAL ANGGARAN DPPK (SUM DARI RAB)</td>
-              <td class="text-right font-mono" style="color:var(--primary-800); font-size:14px;">${formatRupiah(totalAnggaranSum)}</td>
-              <td></td>
-            </tr>
-          </tfoot>
-        </table>
+        <!-- SPREADSHEET TABLE -->
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:48px;" class="text-center">NO</th>
+                <th style="min-width:135px;">SATUAN KERJA</th>
+                <th style="min-width:165px;">SUB SATUAN KERJA</th>
+                <th style="min-width:200px;">PROGRAM</th>
+                <th style="min-width:240px;">KEGIATAN</th>
+                <th style="${hasAnyIndikator ? 'min-width:190px;' : 'width:1%; white-space:nowrap;'}" class="${hasAnyIndikator ? '' : 'text-center'}">INDIKATOR CAPAIAN</th>
+                <th style="${hasAnySasaran ? 'min-width:125px;' : 'width:1%; white-space:nowrap;'}" class="${hasAnySasaran ? '' : 'text-center'}">SASARAN</th>
+                <th style="min-width:210px;">WAKTU PELAKSANAAN</th>
+                <th style="width:145px; white-space:nowrap;" class="text-right">ANGGARAN (RAB)</th>
+                <th style="width:115px; white-space:nowrap;" class="text-center">AKSI</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${renderDppkRowsHtml(programEntries, hasAnyIndikator, hasAnySasaran)}
+            </tbody>
+            <tfoot>
+              <tr style="background:var(--slate-100); font-weight:800;">
+                <td colspan="8" class="text-right">TOTAL ANGGARAN DPPK (SUM DARI RAB)</td>
+                <td class="text-right font-mono" style="color:var(--primary-800); font-size:14px;">${formatRupiah(totalAnggaranSum)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       </div>
-    </div>
+    ` : `
+      <div class="surface-card">
+        <!-- HEADER TABEL 2: TABEL PROGRAM -->
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">2. Tabel Program (Rekapitulasi Per Program DPPK)</h3>
+            <p class="card-subtitle">Menampilkan ringkasan setiap Program beserta jumlah Sub Satuan Kerja pelaksana, jumlah Kegiatan, dan total Anggaran RAB.</p>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:60px;" class="text-center">NO</th>
+                <th>PROGRAM</th>
+                <th style="width:220px;" class="text-center">JUMLAH SUB SATUAN KERJA</th>
+                <th style="width:190px;" class="text-center">JUMLAH KEGIATAN</th>
+                <th style="width:210px;" class="text-right">ANGGARAN</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${renderTabelProgramRowsHtml(programEntries)}
+            </tbody>
+            <tfoot>
+              <tr style="background:var(--slate-100); font-weight:800;">
+                <td colspan="2" class="text-right">TOTAL KESELURUHAN (${formatNumber(totalProgramCount)} PROGRAM)</td>
+                <td class="text-center font-mono">
+                  ${formatNumber(new Set(allDisplayedKegs.map(k => k.subSatker).filter(Boolean)).size)} Sub Satuan Kerja
+                </td>
+                <td class="text-center font-mono">
+                  ${formatNumber(totalKegiatanCount)} Kegiatan
+                </td>
+                <td class="text-right font-mono" style="color:var(--primary-800); font-size:14px;">
+                  ${formatRupiah(totalAnggaranSum)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    `}
   `;
+
+  // Bind switcher 2 tampilan DPPK
+  container.querySelectorAll('[data-switch-dppk-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      filterState.mode = btn.getAttribute('data-switch-dppk-mode');
+      renderDppkView(container, navigateToTab);
+    });
+  });
 
   // Event Listeners 6 Filter
   container.querySelector('#dppk-filter-search')?.addEventListener('input', (e) => {
@@ -457,15 +547,31 @@ export function renderDppkView(container, navigateToTab, options = {}) {
     openKegiatanModal(null, null, () => renderDppkView(container, navigateToTab));
   });
 
-  // Export CSV
+  // Export CSV sesuai tampilan aktif (1. Tabel DPPK atau 2. Tabel Program)
   container.querySelector('#btn-export-dppk-csv')?.addEventListener('click', () => {
-    const { dppkExportRows } = store.buildSheetExportPayload();
-    const headers = ['NO', 'SATUAN KERJA', 'SUB SATUAN KERJA', 'PROGRAM', 'KEGIATAN', 'INDIKATOR CAPAIAN', 'SASARAN', 'WAKTU PELAKSANAAN', 'ANGGARAN'];
-    const rows = dppkExportRows.map(r => [
-      r.no, r.satker, r.subSatker, r.program, r.kegiatan, r.indikator, r.sasaran, r.waktu, r.anggaran
-    ]);
-    downloadCsvFile('DPPK_Perencanaan_2027.csv', headers, rows);
-    showToast('File CSV DPPK berhasil diunduh!', 'success');
+    if (filterState.mode === 'program') {
+      const headers = ['NO', 'PROGRAM', 'JUMLAH SUB SATUAN KERJA', 'JUMLAH KEGIATAN', 'ANGGARAN'];
+      const rows = programEntries.map(({ prog, kegiatans, progAnggaran }, idx) => {
+        const subCount = new Set(kegiatans.map(k => k.subSatker).filter(Boolean)).size;
+        return [
+          idx + 1,
+          prog.nama,
+          subCount,
+          kegiatans.length,
+          progAnggaran
+        ];
+      });
+      downloadCsvFile('DPPK_Tabel_Program_2027.csv', headers, rows);
+      showToast('File CSV Tabel Program berhasil diunduh!', 'success');
+    } else {
+      const { dppkExportRows } = store.buildSheetExportPayload();
+      const headers = ['NO', 'SATUAN KERJA', 'SUB SATUAN KERJA', 'PROGRAM', 'KEGIATAN', 'INDIKATOR CAPAIAN', 'SASARAN', 'WAKTU PELAKSANAAN', 'ANGGARAN'];
+      const rows = dppkExportRows.map(r => [
+        r.no, r.satker, r.subSatker, r.program, r.kegiatan, r.indikator, r.sasaran, r.waktu, r.anggaran
+      ]);
+      downloadCsvFile('DPPK_Perencanaan_2027.csv', headers, rows);
+      showToast('File CSV DPPK berhasil diunduh!', 'success');
+    }
   });
 
   // Aksi di dalam Tabel
@@ -548,6 +654,50 @@ export function renderDppkView(container, navigateToTab, options = {}) {
       navigateToTab('dppk', { detailKegiatanId: kegId });
     });
   });
+}
+
+function renderTabelProgramRowsHtml(programEntries) {
+  if (!Array.isArray(programEntries) || programEntries.length === 0) {
+    return `
+      <tr>
+        <td colspan="5" class="text-center" style="padding:36px; color:var(--text-muted);">
+          Belum ada data Program yang sesuai filter.
+        </td>
+      </tr>
+    `;
+  }
+
+  return programEntries.map(({ prog, kegiatans, progAnggaran }, idx) => {
+    const uniqueSubSatkers = [...new Set(kegiatans.map(k => k.subSatker).filter(Boolean))];
+    return `
+      <tr>
+        <td class="text-center font-mono font-bold">${idx + 1}</td>
+        <td>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div class="font-bold" style="color:var(--slate-900); font-size:13.5px;">${escapeHtml(prog.nama)}</div>
+            <div style="display:flex; gap:4px; align-items:center;">
+              <button type="button" class="btn btn-primary btn-xs" data-add-keg-for-prog="${prog.id}" title="Tambah Kegiatan di Program ini">+ Keg</button>
+              <button type="button" class="btn btn-secondary btn-xs" data-edit-prog="${prog.id}" title="Edit Program">Edit</button>
+              <button type="button" class="btn btn-ghost-danger btn-xs" data-del-prog="${prog.id}" title="Hapus Program">&times;</button>
+            </div>
+          </div>
+        </td>
+        <td class="text-center">
+          <span class="badge badge-indigo" style="font-size:12px; padding:4px 10px;">
+            ${formatNumber(uniqueSubSatkers.length)} Sub Satuan Kerja
+          </span>
+        </td>
+        <td class="text-center">
+          <span class="badge badge-emerald" style="font-size:12px; padding:4px 10px;">
+            ${formatNumber(kegiatans.length)} Kegiatan
+          </span>
+        </td>
+        <td class="text-right font-mono font-bold" style="color:${progAnggaran > 0 ? 'var(--primary-700)' : 'var(--slate-500)'}; font-size:13.5px;">
+          ${formatRupiah(progAnggaran)}
+        </td>
+      </tr>
+    `;
+  }).join('');
 }
 
 function renderDppkRowsHtml(programEntries, hasAnyIndikator = false, hasAnySasaran = false) {
