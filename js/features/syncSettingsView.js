@@ -4,11 +4,11 @@
  * - Konfigurasi Multi-User Read & Write Google Spreadsheet
  */
 
-import { store } from '../state/store.js?v=202722';
-import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202722';
-import { openConfirmModal } from '../components/modal.js?v=202722';
-import { showToast } from '../components/toast.js?v=202722';
-import { escapeHtml } from '../utils/formatters.js?v=202722';
+import { store } from '../state/store.js?v=202723';
+import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202723';
+import { openConfirmModal } from '../components/modal.js?v=202723';
+import { showToast } from '../components/toast.js?v=202723';
+import { escapeHtml } from '../utils/formatters.js?v=202723';
 
 export function renderSyncSettingsView(container) {
   const settings = store.settings;
@@ -151,6 +151,11 @@ export function renderSyncSettingsView(container) {
       </div>
 
       <div class="card-body">
+        ${!isSuperAdmin ? `
+          <div style="padding:12px 15px; border-radius:10px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:12.5px; margin-bottom:14px; font-weight:600;">
+            Konfigurasi ID Spreadsheet, URL Web App, dan Reset Data Awal hanya dapat diubah oleh akun utama <strong>Administrator Biktren (@admin)</strong>.
+          </div>
+        ` : ''}
         <div class="form-grid">
           <div class="form-group col-6">
             <label class="form-label">ID Google Spreadsheet</label>
@@ -160,6 +165,7 @@ export function renderSyncSettingsView(container) {
               class="form-control font-mono"
               value="${escapeHtml(settings.spreadsheetId)}"
               placeholder="10iq3XGGjIlgOYo08WsIVDma_EdIo_V4_3Mn8vlfrsyg"
+              ${!isSuperAdmin ? 'disabled' : ''}
             />
             <span class="form-hint">Digunakan untuk menarik data langsung dari sheet <code>DPPK</code> &amp; <code>RAB</code>.</span>
           </div>
@@ -172,15 +178,18 @@ export function renderSyncSettingsView(container) {
               class="form-control font-mono"
               value="${escapeHtml(settings.gasWebAppUrl)}"
               placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+              ${!isSuperAdmin ? 'disabled' : ''}
             />
             <span class="form-hint">Tempel URL Web App dari menu <em>Extensions &rarr; Apps Script &rarr; Deploy</em> di Google Sheet Anda.</span>
           </div>
 
           <div class="col-12" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-top:8px;">
             <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              <button type="button" id="btn-save-sync-config" class="btn btn-primary">
-                Simpan Konfigurasi Koneksi
-              </button>
+              ${isSuperAdmin ? `
+                <button type="button" id="btn-save-sync-config" class="btn btn-primary">
+                  Simpan Konfigurasi Koneksi
+                </button>
+              ` : ''}
               <button type="button" id="btn-test-pull" class="btn btn-secondary">
                 Tarik Data dari Google Sheet Sekarang
               </button>
@@ -189,9 +198,11 @@ export function renderSyncSettingsView(container) {
               </button>
             </div>
 
-            <button type="button" id="btn-reset-seed" class="btn btn-ghost-danger btn-sm">
-              Reset ke Data Awal Spreadsheet
-            </button>
+            ${isSuperAdmin ? `
+              <button type="button" id="btn-reset-seed" class="btn btn-ghost-danger btn-sm">
+                Reset ke Data Awal Spreadsheet
+              </button>
+            ` : ''}
           </div>
         </div>
       </div>
@@ -282,6 +293,10 @@ export function renderSyncSettingsView(container) {
   });
 
   container.querySelector('#btn-save-sync-config')?.addEventListener('click', () => {
+    if (!store.isPrimarySuperAdmin()) {
+      showToast('Hanya Administrator Biktren yang dapat mengubah konfigurasi koneksi!', 'error');
+      return;
+    }
     const sheetId = container.querySelector('#sync-sheet-id').value.trim();
     const gasUrl = container.querySelector('#sync-gas-url').value.trim();
 
@@ -294,7 +309,7 @@ export function renderSyncSettingsView(container) {
   container.querySelector('#btn-test-pull')?.addEventListener('click', async () => {
     try {
       showToast('Menghubungi Google Spreadsheet...', 'info', 2000);
-      const res = await pullFromGoogleSheets();
+      const res = await pullFromGoogleSheets({ clearDirty: true });
       showToast(res.message, 'success');
       renderSyncSettingsView(container);
     } catch (err) {
@@ -304,19 +319,28 @@ export function renderSyncSettingsView(container) {
 
   container.querySelector('#btn-test-push')?.addEventListener('click', async () => {
     try {
-      const gasUrl = container.querySelector('#sync-gas-url').value.trim();
-      store.settings.gasWebAppUrl = gasUrl;
-      store.saveSettings();
+      if (store.isPrimarySuperAdmin()) {
+        const gasUrl = container.querySelector('#sync-gas-url')?.value.trim();
+        if (gasUrl) {
+          store.settings.gasWebAppUrl = gasUrl;
+          store.saveSettings();
+        }
+      }
 
-      showToast('Menyimpan data DPPK & RAB ke Google Sheets...', 'info', 2000);
+      showToast('Menggabungkan & menyimpan data terbaru ke Google Sheets...', 'info', 2000);
       const res = await pushToGoogleSheets();
       showToast(res.message || 'Data berhasil ditulis ke Google Sheets!', 'success');
+      renderSyncSettingsView(container);
     } catch (err) {
       showToast(err.message, 'error', 5500);
     }
   });
 
   container.querySelector('#btn-reset-seed')?.addEventListener('click', () => {
+    if (!store.isPrimarySuperAdmin()) {
+      showToast('Hanya Administrator Biktren yang dapat me-reset data!', 'error');
+      return;
+    }
     openConfirmModal({
       title: 'Reset Seluruh Data Perencanaan?',
       messageHtml: 'Apakah Anda yakin ingin me-reset seluruh data DPPK & RAB kembali ke kondisi kosong awal?',

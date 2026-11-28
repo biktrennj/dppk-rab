@@ -10,96 +10,102 @@
  * langsung di Google Spreadsheet terbaca 100% ke dalam aplikasi.
  */
 
-import { store } from '../state/store.js?v=202722';
-import { INITIAL_SEED_DATA } from '../config/constants.js?v=202722';
-import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202722';
+import { store } from '../state/store.js?v=202723';
+import { INITIAL_SEED_DATA } from '../config/constants.js?v=202723';
+import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202723';
 
 /**
- * Mengambil data dari Google Sheets:
- * 1. Jika GAS Web App URL sudah disetel, ambil dari endpoint GAS (mendukung DPPK, RAB, KATALOG, & MASTER).
- * 2. Jika belum disetel, ambil langsung dari Google Sheets publik via Google Visualization JSONP (tanpa CORS error!).
+ * Mengambil state terbaru dari Google Sheets (tanpa langsung menimpa store)
+ * agar dapat digunakan baik oleh `pullFromGoogleSheets()` maupun tahap `Pull-Before-Push Smart Merge` di `pushToGoogleSheets()`.
  */
-export async function pullFromGoogleSheets() {
+async function fetchCloudStateSnapshot() {
   const { gasWebAppUrl, spreadsheetId } = store.settings;
 
+  if (gasWebAppUrl && gasWebAppUrl.trim().startsWith('https://script.google.com')) {
+    const url = `${gasWebAppUrl.trim()}?action=getAll&t=${Date.now()}`;
+    const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+    const json = await res.json();
+
+    if (json.status !== 'ok') {
+      throw new Error(json.message || 'Gagal membaca data dari Apps Script.');
+    }
+
+    if (json.data && Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
+      store.setKatalogSheet(json.data.katalogRows);
+    }
+
+    if (json.data) {
+      const dppkRows = Array.isArray(json.data.dppkRows) ? json.data.dppkRows : [];
+      const rabRows = Array.isArray(json.data.rabRows) ? json.data.rabRows : [];
+      const cloudMasterData = json.data.masterData || null;
+
+      if (dppkRows.length > 0 || rabRows.length > 0) {
+        const reconstructed = reconstructStateFromSheetRows(dppkRows, rabRows, cloudMasterData);
+        if (Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
+          reconstructed.master.katalogSheet = json.data.katalogRows;
+        }
+        return {
+          cloudState: reconstructed,
+          source: 'gas-sheet-rows',
+          message: `Berhasil menarik ${reconstructed.programs.length} Program, ${reconstructed.kegiatans.length} Kegiatan, dan ${reconstructed.rabItems.length} Item RAB dari Google Sheets!`
+        };
+      }
+
+      if (cloudMasterData && Array.isArray(cloudMasterData.programs)) {
+        if (Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
+          cloudMasterData.master = cloudMasterData.master || {};
+          cloudMasterData.master.katalogSheet = json.data.katalogRows;
+        }
+        return {
+          cloudState: cloudMasterData,
+          source: 'gas-master-fallback',
+          message: 'Data DPPK & RAB berhasil dipulihkan dari sheet MASTER Google Sheets.'
+        };
+      }
+
+      const emptyState = reconstructStateFromSheetRows([], [], cloudMasterData);
+      return {
+        cloudState: emptyState,
+        source: 'gas-empty',
+        message: 'Google Sheet terhubung (belum ada baris di sheet DPPK & RAB).'
+      };
+    }
+  }
+
+  // Fallback: Baca langsung dari Google Spreadsheet publik menggunakan JSONP Visualization API
+  if (!spreadsheetId) {
+    throw new Error('ID Google Spreadsheet belum diatur.');
+  }
+
+  const [dppkTable, rabTable] = await Promise.all([
+    fetchPublicSheetGviz(spreadsheetId, 'DPPK'),
+    fetchPublicSheetGviz(spreadsheetId, 'RAB')
+  ]);
+
+  const dppkRows = parseGvizDppk(dppkTable);
+  const rabRows = parseGvizRab(rabTable);
+  const reconstructed = reconstructStateFromSheetRows(dppkRows, rabRows, null);
+
+  return {
+    cloudState: reconstructed,
+    source: 'public-sheet',
+    message: `Berhasil menarik ${reconstructed.programs.length} Program, ${reconstructed.kegiatans.length} Kegiatan, dan ${reconstructed.rabItems.length} Item RAB langsung dari Google Sheets!`
+  };
+}
+
+/**
+ * Mengambil data dari Google Sheets dan menggabungkannya dengan perubahan lokal yang belum tersinkron (jika ada)
+ */
+export async function pullFromGoogleSheets({ clearDirty = false } = {}) {
   store.settings.lastSyncStatus = 'syncing';
   store.saveSettings();
 
   try {
-    if (gasWebAppUrl && gasWebAppUrl.trim().startsWith('https://script.google.com')) {
-      const url = `${gasWebAppUrl.trim()}?action=getAll&t=${Date.now()}`;
-      const res = await fetch(url, { method: 'GET', redirect: 'follow' });
-      const json = await res.json();
-
-      if (json.status !== 'ok') {
-        throw new Error(json.message || 'Gagal membaca data dari Apps Script.');
-      }
-
-      if (json.data && Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
-        store.setKatalogSheet(json.data.katalogRows);
-      }
-
-      if (json.data) {
-        const dppkRows = Array.isArray(json.data.dppkRows) ? json.data.dppkRows : [];
-        const rabRows = Array.isArray(json.data.rabRows) ? json.data.rabRows : [];
-        const cloudMasterData = json.data.masterData || null;
-
-        // SELALU utamakan rekonstruksi dari baris nyata sheet DPPK & RAB apabila sheet memiliki isi,
-        // sehingga setiap editan manual langsung di Google Spreadsheet (Indikator, Sasaran, Nama, Tanggal, Anggaran RAB)
-        // langsung masuk ke aplikasi dan tidak tertimpa snapshot lama di sheet MASTER.
-        if (dppkRows.length > 0 || rabRows.length > 0) {
-          const reconstructed = reconstructStateFromSheetRows(dppkRows, rabRows, cloudMasterData);
-          if (Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
-            reconstructed.master.katalogSheet = json.data.katalogRows;
-          }
-          store.replaceStateFromCloud(reconstructed);
-          return {
-            source: 'gas-sheet-rows',
-            message: `Berhasil menarik ${reconstructed.programs.length} Program, ${reconstructed.kegiatans.length} Kegiatan, dan ${reconstructed.rabItems.length} Item RAB dari Google Sheets!`
-          };
-        }
-
-        // Fallback jika sheet DPPK & RAB kosong tetapi ada cadangan di sheet MASTER
-        if (cloudMasterData && Array.isArray(cloudMasterData.programs)) {
-          if (Array.isArray(json.data.katalogRows) && json.data.katalogRows.length > 0) {
-            cloudMasterData.master = cloudMasterData.master || {};
-            cloudMasterData.master.katalogSheet = json.data.katalogRows;
-          }
-          store.replaceStateFromCloud(cloudMasterData);
-          return {
-            source: 'gas-master-fallback',
-            message: 'Data DPPK & RAB berhasil dipulihkan dari sheet MASTER Google Sheets.'
-          };
-        }
-
-        // Jika keduanya kosong
-        const emptyState = reconstructStateFromSheetRows([], [], cloudMasterData);
-        store.replaceStateFromCloud(emptyState);
-        return {
-          source: 'gas-empty',
-          message: 'Google Sheet terhubung (belum ada baris di sheet DPPK & RAB).'
-        };
-      }
-    }
-
-    // Fallback: Baca langsung dari Google Spreadsheet publik menggunakan JSONP Visualization API
-    if (!spreadsheetId) {
-      throw new Error('ID Google Spreadsheet belum diatur.');
-    }
-
-    const [dppkTable, rabTable] = await Promise.all([
-      fetchPublicSheetGviz(spreadsheetId, 'DPPK'),
-      fetchPublicSheetGviz(spreadsheetId, 'RAB')
-    ]);
-
-    const dppkRows = parseGvizDppk(dppkTable);
-    const rabRows = parseGvizRab(rabTable);
-    const reconstructed = reconstructStateFromSheetRows(dppkRows, rabRows, null);
-
-    store.replaceStateFromCloud(reconstructed);
+    const snap = await fetchCloudStateSnapshot();
+    store.replaceStateFromCloud(snap.cloudState, { clearDirty });
     return {
-      source: 'public-sheet',
-      message: `Berhasil menarik ${reconstructed.programs.length} Program, ${reconstructed.kegiatans.length} Kegiatan, dan ${reconstructed.rabItems.length} Item RAB langsung dari Google Sheets!`
+      source: snap.source,
+      message: snap.message
     };
   } catch (err) {
     store.settings.lastSyncStatus = 'error';
@@ -168,6 +174,29 @@ export async function pushToGoogleSheets() {
     let lastResult = null;
     do {
       hasPendingPushAfterFlight = false;
+
+      // TAHAP 1: PULL-BEFORE-PUSH & SMART DIFF MERGE
+      // Sebelum mengirim ke Google Sheets, tarik dulu snapshot terbaru dari Google Sheets lalu
+      // gabungkan perubahan spesifik user ini (`dirtyTracker`) di atas data Cloud terbaru!
+      // Ini memastikan editan User 1 tidak pernah tertimpa oleh User 2.
+      let blockedByDeadline = false;
+      try {
+        const snap = await fetchCloudStateSnapshot();
+        const mergeOutcome = store.mergeCloudStateWithLocalDirty(snap.cloudState);
+        store.state = mergeOutcome.mergedState;
+        blockedByDeadline = mergeOutcome.blockedByDeadline;
+        store.saveState(false);
+      } catch (prePullErr) {
+        console.warn('Pre-push cloud fetch gagal, melanjutkan dengan state lokal:', prePullErr);
+      }
+
+      if (blockedByDeadline && !store.hasAnyDirtyChanges()) {
+        store.settings.lastSyncStatus = 'synced';
+        store.saveSettings();
+        throw new Error(store.getInputDeadlineStatus().label);
+      }
+
+      // TAHAP 2: KIRIM HASIL MERGE KE GOOGLE SHEETS
       const payload = {
         action: 'saveAll',
         data: store.buildSheetExportPayload()
@@ -188,6 +217,11 @@ export async function pushToGoogleSheets() {
         throw new Error(result.message || 'Gagal menyimpan ke Google Sheets');
       }
       lastResult = result;
+
+      // Bersihkan dirtyTracker jika tidak ada perubahan baru yang masuk selama proses fetch berlangsung
+      if (!hasPendingPushAfterFlight) {
+        store.clearDirtyTracker();
+      }
     } while (hasPendingPushAfterFlight);
 
     store.settings.lastSyncAt = (lastResult && lastResult.updatedAt) || new Date().toISOString();

@@ -13,16 +13,207 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202722';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202722';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202722';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202723';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202723';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202723';
+
+function normalizeCompareText(str) {
+  return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function buildDeterministicRecordId(prefix, rawKey, usedSet) {
+  const slug = String(rawKey || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72) || 'item';
+  let candidate = `${prefix}-${slug}`;
+  let seq = 2;
+  while (usedSet && usedSet.has(candidate)) {
+    candidate = `${prefix}-${slug}-${seq++}`;
+  }
+  if (usedSet) usedSet.add(candidate);
+  return candidate;
+}
 
 class Store {
   constructor() {
     this.listeners = [];
+    this.dirtyTracker = this.loadDirtyTracker();
     this.state = this.loadState();
     this.settings = this.loadSettings();
     this.currentUser = this.loadAuthSession();
+  }
+
+  getEmptyDirtyTracker() {
+    return {
+      upsertedPrograms: {},
+      deletedPrograms: {},
+      upsertedKegiatans: {},
+      deletedKegiatans: {},
+      upsertedRabItems: {},
+      deletedRabItems: {},
+      upsertedUsers: {},
+      deletedUsers: {},
+      deadlineModified: false,
+      katalogModified: false,
+      fullResetRequested: false,
+      lastModifiedAt: 0
+    };
+  }
+
+  loadDirtyTracker() {
+    try {
+      const raw = localStorage.getItem(APP_CONFIG.storageKeys.dirtyTracker);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return { ...this.getEmptyDirtyTracker(), ...parsed };
+        }
+      }
+    } catch (e) {}
+    return this.getEmptyDirtyTracker();
+  }
+
+  saveDirtyTracker() {
+    try {
+      localStorage.setItem(APP_CONFIG.storageKeys.dirtyTracker, JSON.stringify(this.dirtyTracker));
+    } catch (e) {}
+  }
+
+  clearDirtyTracker() {
+    this.dirtyTracker = this.getEmptyDirtyTracker();
+    this.saveDirtyTracker();
+  }
+
+  clearDataDirtyOnly() {
+    this.dirtyTracker.upsertedPrograms = {};
+    this.dirtyTracker.deletedPrograms = {};
+    this.dirtyTracker.upsertedKegiatans = {};
+    this.dirtyTracker.deletedKegiatans = {};
+    this.dirtyTracker.upsertedRabItems = {};
+    this.dirtyTracker.deletedRabItems = {};
+    this.dirtyTracker.fullResetRequested = false;
+    this.saveDirtyTracker();
+  }
+
+  hasPendingDataMutations() {
+    const d = this.dirtyTracker;
+    return Boolean(
+      d.fullResetRequested ||
+      Object.keys(d.upsertedPrograms || {}).length > 0 ||
+      Object.keys(d.deletedPrograms || {}).length > 0 ||
+      Object.keys(d.upsertedKegiatans || {}).length > 0 ||
+      Object.keys(d.deletedKegiatans || {}).length > 0 ||
+      Object.keys(d.upsertedRabItems || {}).length > 0 ||
+      Object.keys(d.deletedRabItems || {}).length > 0
+    );
+  }
+
+  hasAnyDirtyChanges() {
+    const d = this.dirtyTracker;
+    return Boolean(
+      this.hasPendingDataMutations() ||
+      d.deadlineModified ||
+      d.katalogModified ||
+      Object.keys(d.upsertedUsers || {}).length > 0 ||
+      Object.keys(d.deletedUsers || {}).length > 0
+    );
+  }
+
+  markProgramUpserted(prog) {
+    if (!prog) return;
+    this.dirtyTracker.upsertedPrograms[prog.id] = {
+      id: prog.id,
+      kode: prog.kode,
+      nama: prog.nama
+    };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
+  }
+
+  markProgramDeleted(prog) {
+    if (!prog) return;
+    delete this.dirtyTracker.upsertedPrograms[prog.id];
+    this.dirtyTracker.deletedPrograms[prog.id] = {
+      id: prog.id,
+      kode: prog.kode,
+      nama: prog.nama
+    };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
+  }
+
+  markKegiatanUpserted(keg, prevMeta = null) {
+    if (!keg) return;
+    const prog = this.state.programs.find(p => p.id === keg.programId);
+    const prevRecord = this.dirtyTracker.upsertedKegiatans[keg.id];
+    this.dirtyTracker.upsertedKegiatans[keg.id] = {
+      id: keg.id,
+      kode: keg.kode,
+      satker: keg.satker,
+      subSatker: keg.subSatker,
+      nama: keg.nama,
+      programNama: prog ? prog.nama : '',
+      prevId: prevRecord?.prevId || prevMeta?.id || keg.id,
+      prevKode: prevRecord?.prevKode || prevMeta?.kode || keg.kode,
+      prevNama: prevRecord?.prevNama || prevMeta?.nama || keg.nama,
+      prevSatker: prevRecord?.prevSatker || prevMeta?.satker || keg.satker,
+      prevSubSatker: prevRecord?.prevSubSatker || prevMeta?.subSatker || keg.subSatker
+    };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
+  }
+
+  markKegiatanDeleted(keg) {
+    if (!keg) return;
+    delete this.dirtyTracker.upsertedKegiatans[keg.id];
+    this.dirtyTracker.deletedKegiatans[keg.id] = {
+      id: keg.id,
+      kode: keg.kode,
+      satker: keg.satker,
+      subSatker: keg.subSatker,
+      nama: keg.nama
+    };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
+  }
+
+  markRabItemUpserted(rab, prevMeta = null) {
+    if (!rab) return;
+    const keg = this.state.kegiatans.find(k => k.id === rab.kegiatanId);
+    const prevRecord = this.dirtyTracker.upsertedRabItems[rab.id];
+    this.dirtyTracker.upsertedRabItems[rab.id] = {
+      id: rab.id,
+      kegiatanId: rab.kegiatanId,
+      kegiatanKode: keg ? keg.kode : '',
+      kegiatanNama: keg ? keg.nama : '',
+      satker: keg ? keg.satker : '',
+      subSatker: keg ? keg.subSatker : '',
+      itemBelanja: rab.itemBelanja,
+      prevId: prevRecord?.prevId || prevMeta?.id || rab.id,
+      prevItemBelanja: prevRecord?.prevItemBelanja || prevMeta?.itemBelanja || rab.itemBelanja,
+      prevKegiatanNama: prevRecord?.prevKegiatanNama || prevMeta?.kegiatanNama || (keg ? keg.nama : '')
+    };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
+  }
+
+  markRabItemDeleted(rab) {
+    if (!rab) return;
+    const keg = this.state.kegiatans.find(k => k.id === rab.kegiatanId);
+    delete this.dirtyTracker.upsertedRabItems[rab.id];
+    this.dirtyTracker.deletedRabItems[rab.id] = {
+      id: rab.id,
+      kegiatanId: rab.kegiatanId,
+      kegiatanKode: keg ? keg.kode : '',
+      kegiatanNama: keg ? keg.nama : '',
+      satker: keg ? keg.satker : '',
+      subSatker: keg ? keg.subSatker : '',
+      itemBelanja: rab.itemBelanja
+    };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
   }
 
   loadUsersFromStorage() {
@@ -203,16 +394,21 @@ class Store {
    * Menyimpan pengaturan Batas Waktu Input/Edit/Ubah DPPK & RAB
    */
   setInputDeadlineConfig({ enabled, startAt, endAt, note }) {
+    const prevVersion = Number(this.state.master?.inputDeadline?.version) || 0;
     const config = {
       enabled: Boolean(enabled),
       startAt: String(startAt || '').trim(),
       endAt: String(endAt || '').trim(),
       note: String(note || '').trim(),
+      version: prevVersion + 1,
       updatedAt: Date.now(),
       updatedBy: this.currentUser ? this.currentUser.namaLengkap : 'Administrator Biktren'
     };
     this.state.master = this.state.master || {};
     this.state.master.inputDeadline = config;
+    this.dirtyTracker.deadlineModified = true;
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
     this.saveInputDeadlineToStorage(config);
     this.saveState(true);
     return config;
@@ -403,53 +599,388 @@ class Store {
 
   resetToSeedData() {
     this.state = JSON.parse(JSON.stringify(INITIAL_SEED_DATA));
+    this.dirtyTracker = this.getEmptyDirtyTracker();
+    this.dirtyTracker.fullResetRequested = true;
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
     this.saveState();
   }
 
-  replaceStateFromCloud(newState) {
-    newState.master = newState.master || {};
-    newState.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
+  /**
+   * Menggabungkan (Smart Diff Merge) data terbaru dari Google Sheets (`cloudState`)
+   * dengan perubahan spesifik yang baru saja dilakukan oleh user di browser ini (`dirtyTracker`).
+   *
+   * Manfaat Utama:
+   * - Jika User 1 mengedit Item A dan User 2 mengedit Item B di waktu berbeda/bersamaan,
+   *   saat User 2 menyimpan, sistem mengambil Item A terbaru milik User 1 dari Cloud lalu
+   *   menerapkan perubahan Item B milik User 2 di atasnya. Tidak ada lagi data yang saling menimpa!
+   * - Bebas dari masalah jam komputer yang tidak sinkron (Clock Skew) untuk Users, Katalog, dan Deadline.
+   * - Merapikan ulang nomor kode Kegiatan jika 2 user menambah kegiatan pada Program yang sama di saat bersamaan.
+   */
+  mergeCloudStateWithLocalDirty(cloudState) {
+    cloudState.master = cloudState.master || {};
+    cloudState.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
 
-    const localUsersObj = this.loadUsersFromStorage();
-    const localUsers = localUsersObj ? localUsersObj.users : this.getUsers();
-    const localUpdatedAt = localUsersObj ? localUsersObj.usersUpdatedAt : (Number(this.state.master?.usersUpdatedAt) || 0);
-    const cloudUsers = Array.isArray(newState.master.users) ? newState.master.users : [];
-    const cloudUpdatedAt = Number(newState.master.usersUpdatedAt) || 0;
+    const d = this.dirtyTracker || this.getEmptyDirtyTracker();
 
-    // Jangan pernah menimpa perubahan Users lokal yang lebih baru dengan data lama dari Cloud
-    if (cloudUsers.length === 0 || localUpdatedAt > cloudUpdatedAt) {
-      newState.master.users = localUsers;
-      newState.master.usersUpdatedAt = localUpdatedAt;
-    } else {
-      this.saveUsersToStorage(cloudUsers, cloudUpdatedAt);
-    }
-
-    // Pertahankan pengaturan Batas Waktu Input DPPK & RAB terbaru antara lokal dan Cloud
+    // 1. SINKRONISASI BATAS WAKTU INPUT (DEADLINE)
+    // Selalu utamakan dari Cloud kecuali Administrator Biktren baru saja mengubah deadline di sesi lokal ini
     const localDeadline = this.loadInputDeadlineFromStorage() || this.state.master?.inputDeadline;
-    const cloudDeadline = newState.master?.inputDeadline;
-    const localDlAt = Number(localDeadline?.updatedAt) || 0;
-    const cloudDlAt = Number(cloudDeadline?.updatedAt) || 0;
-    if (localDeadline && (!cloudDeadline || localDlAt >= cloudDlAt)) {
-      newState.master.inputDeadline = localDeadline;
+    const cloudDeadline = cloudState.master?.inputDeadline;
+    if (d.deadlineModified && this.isPrimarySuperAdmin() && localDeadline) {
+      const nextVer = Math.max(Number(localDeadline.version) || 1, (Number(cloudDeadline?.version) || 0) + 1);
+      cloudState.master.inputDeadline = { ...localDeadline, version: nextVer };
+      this.saveInputDeadlineToStorage(cloudState.master.inputDeadline);
     } else if (cloudDeadline) {
+      cloudState.master.inputDeadline = cloudDeadline;
       this.saveInputDeadlineToStorage(cloudDeadline);
+    } else if (localDeadline) {
+      cloudState.master.inputDeadline = localDeadline;
     }
 
-    const localKatalogOps = this.state.master?.katalogCustomOps;
-    const cloudKatalogOps = newState.master?.katalogCustomOps;
-    if (localKatalogOps && (!cloudKatalogOps || (Number(localKatalogOps.updatedAt) || 0) > (Number(cloudKatalogOps.updatedAt) || 0))) {
-      newState.master.katalogCustomOps = localKatalogOps;
-    }
-    if (Array.isArray(newState.master.katalogSheet) && newState.master.katalogSheet.length > 0) {
-      newState.master.katalogSheet = this.applyKatalogCustomOps(newState.master.katalogSheet, newState.master.katalogCustomOps);
-      this.saveKatalogToStorage(newState.master.katalogSheet);
+    // 2. SINKRONISASI DAFTAR USERS (PER-USER RECORD MERGE, BEBAS CLOCK SKEW)
+    const localUsers = this.getUsers();
+    const cloudUsers = Array.isArray(cloudState.master.users) && cloudState.master.users.length > 0
+      ? [...cloudState.master.users]
+      : [...localUsers];
+    const deletedUsersMap = d.deletedUsers || {};
+    const upsertedUsersMap = d.upsertedUsers || {};
+
+    let mergedUsers = cloudUsers.filter(u =>
+      !deletedUsersMap[u.id] &&
+      !Object.values(deletedUsersMap).some(del => normalizeCompareText(del.username) === normalizeCompareText(u.username))
+    );
+
+    for (const [uid, meta] of Object.entries(upsertedUsersMap)) {
+      const localUsr = localUsers.find(u => u.id === uid || normalizeCompareText(u.username) === normalizeCompareText(meta.username));
+      if (!localUsr) continue;
+      const existingIdx = mergedUsers.findIndex(u =>
+        u.id === localUsr.id ||
+        normalizeCompareText(u.username) === normalizeCompareText(meta.prevUsername || localUsr.username)
+      );
+      if (existingIdx >= 0) {
+        mergedUsers[existingIdx] = { ...mergedUsers[existingIdx], ...localUsr };
+      } else {
+        mergedUsers.push({ ...localUsr });
+      }
     }
 
-    this.state = newState;
-    this.settings.lastSyncAt = new Date().toISOString();
-    this.settings.lastSyncStatus = 'synced';
-    this.saveSettings(false);
-    this.saveState(false);
+    if (mergedUsers.length === 0) {
+      mergedUsers = JSON.parse(JSON.stringify(DEFAULT_USERS_LIST));
+    }
+    const mergedUsersUpdatedAt = Math.max(Number(cloudState.master.usersUpdatedAt) || 0, Date.now());
+    cloudState.master.users = mergedUsers;
+    cloudState.master.usersUpdatedAt = mergedUsersUpdatedAt;
+    this.saveUsersToStorage(mergedUsers, mergedUsersUpdatedAt);
+
+    // 3. SINKRONISASI KATALOG CUSTOM OPS (UNION MERGE)
+    const localKatOps = this.state.master?.katalogCustomOps;
+    const cloudKatOps = cloudState.master?.katalogCustomOps;
+    if (localKatOps && cloudKatOps) {
+      const deletedSet = new Set([...(cloudKatOps.deleted || []), ...(localKatOps.deleted || [])].map(Number));
+      const editedMerged = { ...(cloudKatOps.edited || {}), ...(localKatOps.edited || {}) };
+      const addedMap = new Map();
+      for (const it of [...(cloudKatOps.added || []), ...(localKatOps.added || [])]) {
+        if (it && !deletedSet.has(Number(it.no))) {
+          addedMap.set(Number(it.no), it);
+        }
+      }
+      cloudState.master.katalogCustomOps = {
+        updatedAt: Date.now(),
+        deleted: [...deletedSet],
+        edited: editedMerged,
+        added: [...addedMap.values()]
+      };
+    } else if (localKatOps || cloudKatOps) {
+      cloudState.master.katalogCustomOps = localKatOps || cloudKatOps;
+    }
+    if (Array.isArray(cloudState.master.katalogSheet) && cloudState.master.katalogSheet.length > 0) {
+      cloudState.master.katalogSheet = this.applyKatalogCustomOps(cloudState.master.katalogSheet, cloudState.master.katalogCustomOps);
+      this.saveKatalogToStorage(cloudState.master.katalogSheet);
+    }
+
+    // 4. CEK APAKAH BATAS WAKTU SUDAH TERKUNCI DI CLOUD
+    // Jika di Cloud batas waktu sudah ditutup oleh Administrator Biktren, maka perubahan DPPK/RAB lokal
+    // yang terlambat dari user lain tidak boleh menimpa data Cloud!
+    this.state.master.inputDeadline = cloudState.master.inputDeadline;
+    const deadlineLockedNow = this.isDppkRabLocked();
+
+    if (deadlineLockedNow && !this.isPrimarySuperAdmin()) {
+      this.clearDataDirtyOnly();
+    }
+
+    // Jika tidak ada perubahan DPPK/RAB lokal yang belum tersinkron, langsung gunakan data Cloud 100%
+    if (!this.hasPendingDataMutations()) {
+      return {
+        mergedState: cloudState,
+        blockedByDeadline: deadlineLockedNow && !this.isPrimarySuperAdmin()
+      };
+    }
+
+    // Jika Administrator Biktren baru saja melakukan Reset Data Penuh
+    if (d.fullResetRequested && this.isPrimarySuperAdmin()) {
+      cloudState.programs = [];
+      cloudState.kegiatans = [];
+      cloudState.rabItems = [];
+      return { mergedState: cloudState, blockedByDeadline: false };
+    }
+
+    // 5. SMART DIFF MERGE UNTUK PROGRAMS, KEGIATANS, & RAB ITEMS
+    let mergedPrograms = Array.isArray(cloudState.programs) ? [...cloudState.programs] : [];
+    let mergedKegiatans = Array.isArray(cloudState.kegiatans) ? [...cloudState.kegiatans] : [];
+    let mergedRabItems = Array.isArray(cloudState.rabItems) ? [...cloudState.rabItems] : [];
+
+    // A. Terapkan Penghapusan Program Lokal
+    for (const delProg of Object.values(d.deletedPrograms || {})) {
+      const targetProg = mergedPrograms.find(p =>
+        p.id === delProg.id ||
+        normalizeCompareText(p.nama) === normalizeCompareText(delProg.nama)
+      );
+      if (targetProg) {
+        const childKegIds = mergedKegiatans.filter(k => k.programId === targetProg.id).map(k => k.id);
+        mergedRabItems = mergedRabItems.filter(r => !childKegIds.includes(r.kegiatanId));
+        mergedKegiatans = mergedKegiatans.filter(k => k.programId !== targetProg.id);
+        mergedPrograms = mergedPrograms.filter(p => p.id !== targetProg.id);
+      }
+    }
+
+    // B. Terapkan Penambahan / Pengeditan Program Lokal
+    const progIdRemap = new Map();
+    for (const [localProgId, upMeta] of Object.entries(d.upsertedPrograms || {})) {
+      const localProg = this.state.programs.find(p => p.id === localProgId);
+      if (!localProg) continue;
+
+      const matchIdx = mergedPrograms.findIndex(p =>
+        p.id === localProg.id ||
+        normalizeCompareText(p.nama) === normalizeCompareText(upMeta.nama) ||
+        String(p.kode) === String(localProg.kode)
+      );
+
+      if (matchIdx >= 0) {
+        const cloudProgId = mergedPrograms[matchIdx].id;
+        mergedPrograms[matchIdx] = {
+          ...mergedPrograms[matchIdx],
+          kode: localProg.kode,
+          nama: localProg.nama
+        };
+        progIdRemap.set(localProg.id, cloudProgId);
+      } else {
+        mergedPrograms.push({ ...localProg });
+        progIdRemap.set(localProg.id, localProg.id);
+      }
+    }
+
+    // Helper mencari Program di mergedPrograms untuk suatu Kegiatan lokal
+    const resolveMergedProgramId = (localProgramId) => {
+      if (progIdRemap.has(localProgramId)) return progIdRemap.get(localProgramId);
+      const exact = mergedPrograms.find(p => p.id === localProgramId);
+      if (exact) return exact.id;
+      const localProg = this.state.programs.find(p => p.id === localProgramId);
+      if (localProg) {
+        const byNameOrCode = mergedPrograms.find(p =>
+          normalizeCompareText(p.nama) === normalizeCompareText(localProg.nama) ||
+          String(p.kode) === String(localProg.kode)
+        );
+        if (byNameOrCode) return byNameOrCode.id;
+      }
+      return mergedPrograms[0]?.id || localProgramId;
+    };
+
+    // C. Terapkan Penghapusan Kegiatan Lokal
+    for (const delKeg of Object.values(d.deletedKegiatans || {})) {
+      const targetKeg = mergedKegiatans.find(k =>
+        k.id === delKeg.id ||
+        (normalizeCompareText(k.satker) === normalizeCompareText(delKeg.satker) &&
+         normalizeCompareText(k.subSatker) === normalizeCompareText(delKeg.subSatker) &&
+         normalizeCompareText(k.nama) === normalizeCompareText(delKeg.nama))
+      );
+      if (targetKeg) {
+        mergedRabItems = mergedRabItems.filter(r => r.kegiatanId !== targetKeg.id);
+        mergedKegiatans = mergedKegiatans.filter(k => k.id !== targetKeg.id);
+      }
+    }
+
+    // D. Terapkan Penambahan / Pengeditan Kegiatan Lokal (+ Anti-Bentrok Kode Kegiatan Otomatis)
+    const kegIdRemap = new Map();
+    for (const [localKegId, upMeta] of Object.entries(d.upsertedKegiatans || {})) {
+      const localKeg = this.state.kegiatans.find(k => k.id === localKegId);
+      if (!localKeg) continue;
+
+      const targetProgId = resolveMergedProgramId(localKeg.programId);
+      const targetProg = mergedPrograms.find(p => p.id === targetProgId);
+
+      // Cari apakah kegiatan ini sudah ada di Cloud (berdasarkan ID atau identitas sebelum diedit)
+      const matchIdx = mergedKegiatans.findIndex(k =>
+        k.id === localKeg.id ||
+        k.id === upMeta.prevId ||
+        (normalizeCompareText(k.satker) === normalizeCompareText(upMeta.prevSatker) &&
+         normalizeCompareText(k.subSatker) === normalizeCompareText(upMeta.prevSubSatker) &&
+         normalizeCompareText(k.nama) === normalizeCompareText(upMeta.prevNama))
+      );
+
+      if (matchIdx >= 0) {
+        const cloudKeg = mergedKegiatans[matchIdx];
+        const updatedKeg = {
+          ...cloudKeg,
+          programId: targetProgId,
+          satker: localKeg.satker,
+          subSatker: localKeg.subSatker,
+          kode: localKeg.kode,
+          nama: localKeg.nama,
+          indikator: localKeg.indikator,
+          sasaran: localKeg.sasaran,
+          tanggalList: [...(localKeg.tanggalList || [])]
+        };
+        mergedKegiatans[matchIdx] = updatedKeg;
+        kegIdRemap.set(localKeg.id, cloudKeg.id);
+
+        // Sinkronkan juga dateAllocations item RAB milik kegiatan ini yang sudah diupdate di lokal
+        const localKegRabs = this.state.rabItems.filter(r => r.kegiatanId === localKeg.id);
+        for (const lRab of localKegRabs) {
+          const cRabIdx = mergedRabItems.findIndex(cr =>
+            cr.kegiatanId === cloudKeg.id &&
+            normalizeCompareText(cr.itemBelanja) === normalizeCompareText(lRab.itemBelanja)
+          );
+          if (cRabIdx >= 0) {
+            mergedRabItems[cRabIdx] = {
+              ...mergedRabItems[cRabIdx],
+              dateAllocations: JSON.parse(JSON.stringify(lRab.dateAllocations || []))
+            };
+          }
+        }
+      } else {
+        // Kegiatan Baru ditambahkan oleh user ini:
+        // Cek apakah kode kegiatan (misal "1.5") sudah terpakai oleh kegiatan user lain di Cloud pada Program yang sama!
+        let finalKode = localKeg.kode;
+        let finalNama = localKeg.nama;
+        const siblingsInCloud = mergedKegiatans.filter(k => k.programId === targetProgId);
+        const isCodeTakenByOther = siblingsInCloud.some(k =>
+          String(k.kode) === String(finalKode) &&
+          normalizeCompareText(k.nama) !== normalizeCompareText(finalNama)
+        );
+
+        if (isCodeTakenByOther && targetProg) {
+          const maxSub = siblingsInCloud.reduce((max, k) => {
+            const parts = String(k.kode || '').split('.');
+            const subNum = parseInt(parts[1], 10);
+            return !isNaN(subNum) && subNum > max ? subNum : max;
+          }, 0);
+          finalKode = `${targetProg.kode}.${Math.max(siblingsInCloud.length, maxSub) + 1}`;
+          const cleanNameOnly = localKeg.nama.replace(new RegExp(`^${localKeg.kode.replace('.', '\\.')}\\.?\\s*`), '').trim();
+          finalNama = `${finalKode}. ${cleanNameOnly}`;
+        }
+
+        const usedKegIds = new Set(mergedKegiatans.map(k => k.id));
+        const deterministicNewId = buildDeterministicRecordId(
+          'keg',
+          `${finalKode}-${localKeg.satker}-${localKeg.subSatker}-${finalNama}`,
+          usedKegIds
+        );
+
+        const newMergedKeg = {
+          ...localKeg,
+          id: deterministicNewId,
+          programId: targetProgId,
+          kode: finalKode,
+          nama: finalNama
+        };
+        mergedKegiatans.push(newMergedKeg);
+        kegIdRemap.set(localKeg.id, deterministicNewId);
+      }
+    }
+
+    // Helper mencari Kegiatan di mergedKegiatans untuk suatu item RAB lokal
+    const resolveMergedKegiatanId = (localKegId, rabMeta = null) => {
+      if (kegIdRemap.has(localKegId)) return kegIdRemap.get(localKegId);
+      const exact = mergedKegiatans.find(k => k.id === localKegId);
+      if (exact) return exact.id;
+      const localKeg = this.state.kegiatans.find(k => k.id === localKegId);
+      const refSatker = localKeg?.satker || rabMeta?.satker || '';
+      const refSubSatker = localKeg?.subSatker || rabMeta?.subSatker || '';
+      const refNama = localKeg?.nama || rabMeta?.kegiatanNama || '';
+      const refKode = localKeg?.kode || rabMeta?.kegiatanKode || '';
+
+      const byIdentity = mergedKegiatans.find(k =>
+        normalizeCompareText(k.satker) === normalizeCompareText(refSatker) &&
+        normalizeCompareText(k.subSatker) === normalizeCompareText(refSubSatker) &&
+        (normalizeCompareText(k.nama) === normalizeCompareText(refNama) || String(k.kode) === String(refKode))
+      );
+      if (byIdentity) return byIdentity.id;
+      return localKegId;
+    };
+
+    // E. Terapkan Penghapusan Item RAB Lokal
+    for (const delRab of Object.values(d.deletedRabItems || {})) {
+      const targetKegId = resolveMergedKegiatanId(delRab.kegiatanId, delRab);
+      mergedRabItems = mergedRabItems.filter(r =>
+        !(r.id === delRab.id ||
+          (r.kegiatanId === targetKegId &&
+           normalizeCompareText(r.itemBelanja) === normalizeCompareText(delRab.itemBelanja)))
+      );
+    }
+
+    // F. Terapkan Penambahan / Pengeditan Item RAB Lokal
+    for (const [localRabId, upRabMeta] of Object.entries(d.upsertedRabItems || {})) {
+      const localRab = this.state.rabItems.find(r => r.id === localRabId);
+      if (!localRab) continue;
+
+      const targetKegId = resolveMergedKegiatanId(localRab.kegiatanId, upRabMeta);
+      const matchIdx = mergedRabItems.findIndex(r =>
+        r.id === localRab.id ||
+        r.id === upRabMeta.prevId ||
+        (r.kegiatanId === targetKegId &&
+         normalizeCompareText(r.itemBelanja) === normalizeCompareText(upRabMeta.prevItemBelanja || localRab.itemBelanja))
+      );
+
+      if (matchIdx >= 0) {
+        mergedRabItems[matchIdx] = {
+          ...mergedRabItems[matchIdx],
+          kegiatanId: targetKegId,
+          itemBelanja: localRab.itemBelanja,
+          jenisBelanja: localRab.jenisBelanja,
+          kuantitasKet: localRab.kuantitasKet,
+          frekuensiKet: localRab.frekuensiKet,
+          hargaSatuan: localRab.hargaSatuan,
+          dateAllocations: JSON.parse(JSON.stringify(localRab.dateAllocations || []))
+        };
+      } else {
+        const usedRabIds = new Set(mergedRabItems.map(r => r.id));
+        const detRabId = buildDeterministicRecordId('rab', `${targetKegId}-${localRab.itemBelanja}`, usedRabIds);
+        mergedRabItems.push({
+          ...localRab,
+          id: detRabId,
+          kegiatanId: targetKegId,
+          dateAllocations: JSON.parse(JSON.stringify(localRab.dateAllocations || []))
+        });
+      }
+    }
+
+    cloudState.programs = mergedPrograms;
+    cloudState.kegiatans = mergedKegiatans;
+    cloudState.rabItems = mergedRabItems;
+
+    return {
+      mergedState: cloudState,
+      blockedByDeadline: false
+    };
+  }
+
+  replaceStateFromCloud(newState, { clearDirty = false } = {}) {
+    const { mergedState } = this.mergeCloudStateWithLocalDirty(newState);
+    this.state = mergedState;
+
+    if (clearDirty || !this.hasAnyDirtyChanges()) {
+      this.clearDirtyTracker();
+      this.settings.lastSyncAt = new Date().toISOString();
+      this.settings.lastSyncStatus = 'synced';
+      this.saveSettings(false);
+      this.saveState(false);
+    } else {
+      // Masih ada perubahan lokal hasil merge yang perlu segera ditulis ke Google Sheets
+      this.settings.lastSyncStatus = 'unsynced';
+      this.saveSettings(false);
+      this.saveState(false);
+    }
   }
 
   // ============================================================================
@@ -493,6 +1024,9 @@ class Store {
       createdAt: new Date().toISOString().slice(0, 10)
     };
     users.push(newUser);
+    this.dirtyTracker.upsertedUsers[newUser.id] = { id: newUser.id, username: newUser.username };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
     this.persistUsersChange();
     return newUser;
   }
@@ -501,6 +1035,7 @@ class Store {
     const users = this.getUsers();
     const idx = users.findIndex(u => u.id === id);
     if (idx === -1) throw new Error('User tidak ditemukan');
+    const prevUsername = users[idx].username;
     const cleanUsername = String(username || users[idx].username).trim();
     if (users.some(u => u.id !== id && u.username.toLowerCase() === cleanUsername.toLowerCase())) {
       throw new Error(`Username "${cleanUsername}" sudah digunakan oleh user lain!`);
@@ -523,6 +1058,9 @@ class Store {
     if (this.currentUser && this.currentUser.id === id) {
       this.saveAuthSession(users[idx]);
     }
+    this.dirtyTracker.upsertedUsers[id] = { id, username: cleanUsername, prevUsername };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
     this.persistUsersChange();
     return users[idx];
   }
@@ -537,6 +1075,10 @@ class Store {
         throw new Error('Tidak dapat menghapus satu-satunya akun Admin!');
       }
     }
+    delete this.dirtyTracker.upsertedUsers[id];
+    this.dirtyTracker.deletedUsers[id] = { id, username: target.username };
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
     this.state.master.users = users.filter(u => u.id !== id);
     this.persistUsersChange();
   }
@@ -705,6 +1247,9 @@ class Store {
     ops.updatedAt = Date.now();
     ops.added = Array.isArray(ops.added) ? ops.added : [];
     ops.added.push(newItem);
+    this.dirtyTracker.katalogModified = true;
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
 
     this.state.master.katalogSheet = list;
     this.saveKatalogToStorage(list);
@@ -742,6 +1287,9 @@ class Store {
     ops.updatedAt = Date.now();
     ops.edited = ops.edited || {};
     ops.edited[numNo] = updatedItem;
+    this.dirtyTracker.katalogModified = true;
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
 
     this.state.master.katalogSheet = list;
     this.saveKatalogToStorage(list);
@@ -766,6 +1314,9 @@ class Store {
     if (Array.isArray(ops.added)) {
       ops.added = ops.added.filter(it => Number(it.no) !== numNo);
     }
+    this.dirtyTracker.katalogModified = true;
+    this.dirtyTracker.lastModifiedAt = Date.now();
+    this.saveDirtyTracker();
 
     this.state.master.katalogSheet = filtered;
     this.saveKatalogToStorage(filtered);
@@ -903,12 +1454,14 @@ class Store {
     this.assertDppkRabEditable();
     const cleanKode = String(kode || (this.state.programs.length + 1)).trim();
     const formattedNama = nama.startsWith(cleanKode) ? nama : `${cleanKode}. ${nama}`;
+    const usedIds = new Set(this.state.programs.map(p => p.id));
     const newProg = {
-      id: generateId('prog'),
+      id: buildDeterministicRecordId('prog', `${cleanKode}-${formattedNama}`, usedIds),
       kode: cleanKode,
       nama: formattedNama
     };
     this.state.programs.push(newProg);
+    this.markProgramUpserted(newProg);
     this.saveState();
     return newProg;
   }
@@ -924,13 +1477,22 @@ class Store {
       kode: cleanKode,
       nama: nama || oldProg.nama
     };
+    this.markProgramUpserted(this.state.programs[idx]);
     this.saveState();
     return this.state.programs[idx];
   }
 
   deleteProgram(id) {
     this.assertDppkRabEditable();
-    const kegIds = this.state.kegiatans.filter(k => k.programId === id).map(k => k.id);
+    const targetProg = this.state.programs.find(p => p.id === id);
+    const childKegs = this.state.kegiatans.filter(k => k.programId === id);
+    const kegIds = childKegs.map(k => k.id);
+    const childRabs = this.state.rabItems.filter(r => kegIds.includes(r.kegiatanId));
+
+    for (const r of childRabs) this.markRabItemDeleted(r);
+    for (const k of childKegs) this.markKegiatanDeleted(k);
+    if (targetProg) this.markProgramDeleted(targetProg);
+
     this.state.rabItems = this.state.rabItems.filter(r => !kegIds.includes(r.kegiatanId));
     this.state.kegiatans = this.state.kegiatans.filter(k => k.programId !== id);
     this.state.programs = this.state.programs.filter(p => p.id !== id);
@@ -946,9 +1508,10 @@ class Store {
     const cleanKode = String(kode || `${prog.kode}.${siblingCount + 1}`).trim();
     const formattedNama = nama.startsWith(cleanKode) ? nama : `${cleanKode}. ${nama}`;
     const sortedDates = [...new Set(tanggalList || [])].sort();
+    const usedIds = new Set(this.state.kegiatans.map(k => k.id));
 
     const newKeg = {
-      id: generateId('keg'),
+      id: buildDeterministicRecordId('keg', `${cleanKode}-${satker || ''}-${subSatker || ''}-${formattedNama}`, usedIds),
       programId,
       kode: cleanKode,
       satker: satker || '',
@@ -959,6 +1522,7 @@ class Store {
       tanggalList: sortedDates
     };
     this.state.kegiatans.push(newKeg);
+    this.markKegiatanUpserted(newKeg);
     this.saveState();
     return newKeg;
   }
@@ -1048,12 +1612,18 @@ class Store {
       tanggalList: sortedDates
     };
 
+    this.markKegiatanUpserted(this.state.kegiatans[idx], oldKeg);
     this.saveState();
     return this.state.kegiatans[idx];
   }
 
   deleteKegiatan(id) {
     this.assertDppkRabEditable();
+    const targetKeg = this.state.kegiatans.find(k => k.id === id);
+    const childRabs = this.state.rabItems.filter(r => r.kegiatanId === id);
+    for (const r of childRabs) this.markRabItemDeleted(r);
+    if (targetKeg) this.markKegiatanDeleted(targetKeg);
+
     this.state.rabItems = this.state.rabItems.filter(r => r.kegiatanId !== id);
     this.state.kegiatans = this.state.kegiatans.filter(k => k.id !== id);
     this.saveState();
@@ -1077,8 +1647,9 @@ class Store {
         }))
       : kegDates.map(d => ({ date: d, enabled: true, qty: defaultQty }));
 
+    const usedIds = new Set(this.state.rabItems.map(r => r.id));
     const newItem = {
-      id: generateId('rab'),
+      id: buildDeterministicRecordId('rab', `${payload.kegiatanId}-${payload.itemBelanja || 'item'}`, usedIds),
       kegiatanId: payload.kegiatanId,
       itemBelanja: payload.itemBelanja || '',
       jenisBelanja: payload.jenisBelanja || 'Pembelian',
@@ -1088,6 +1659,7 @@ class Store {
       dateAllocations
     };
     this.state.rabItems.push(newItem);
+    this.markRabItemUpserted(newItem);
     this.saveState();
     return newItem;
   }
@@ -1116,12 +1688,15 @@ class Store {
       hargaSatuan: payload.hargaSatuan !== undefined ? Number(payload.hargaSatuan) : oldItem.hargaSatuan,
       dateAllocations
     };
+    this.markRabItemUpserted(this.state.rabItems[idx], oldItem);
     this.saveState();
     return this.state.rabItems[idx];
   }
 
   deleteRabItem(id) {
     this.assertDppkRabEditable();
+    const targetRab = this.state.rabItems.find(r => r.id === id);
+    if (targetRab) this.markRabItemDeleted(targetRab);
     this.state.rabItems = this.state.rabItems.filter(r => r.id !== id);
     this.saveState();
   }
@@ -1146,6 +1721,7 @@ class Store {
       }
       return a;
     });
+    this.markRabItemUpserted(item);
     this.saveState();
   }
 

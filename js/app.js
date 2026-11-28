@@ -11,17 +11,17 @@
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202722';
-import { renderDashboardView } from './features/dashboardView.js?v=202722';
-import { renderDppkView } from './features/dppkView.js?v=202722';
-import { renderRabView } from './features/rabView.js?v=202722';
-import { renderKalenderView } from './features/kalenderView.js?v=202722';
-import { renderMasterDataView } from './features/masterDataView.js?v=202722';
-import { renderUsersView } from './features/usersView.js?v=202722';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202722';
-import { renderLoginPage } from './features/loginView.js?v=202722';
-import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202722';
-import { showToast } from './components/toast.js?v=202722';
+import { store } from './state/store.js?v=202723';
+import { renderDashboardView } from './features/dashboardView.js?v=202723';
+import { renderDppkView } from './features/dppkView.js?v=202723';
+import { renderRabView } from './features/rabView.js?v=202723';
+import { renderKalenderView } from './features/kalenderView.js?v=202723';
+import { renderMasterDataView } from './features/masterDataView.js?v=202723';
+import { renderUsersView } from './features/usersView.js?v=202723';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202723';
+import { renderLoginPage } from './features/loginView.js?v=202723';
+import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202723';
+import { showToast } from './components/toast.js?v=202723';
 
 const TAB_META = {
   dashboard: {
@@ -375,16 +375,18 @@ function initApp() {
     iconEl?.classList.add('is-spinning');
     try {
       if (store.settings.gasWebAppUrl) {
-        if (store.settings.lastSyncStatus === 'unsynced' && store.isAdmin()) {
+        if (store.hasAnyDirtyChanges() && store.isAdmin()) {
+          // pushToGoogleSheets sudah otomatis melakukan Pull-Before-Push Smart Merge
           await pushToGoogleSheets();
+        } else {
+          await pullFromGoogleSheets({ clearDirty: true });
         }
-        await pullFromGoogleSheets();
       }
       renderActiveTab();
       showToast('Halaman & data berhasil diperbarui (posisi menu dan filter tetap terjaga)!', 'success', 2600);
     } catch (err) {
       renderActiveTab();
-      showToast('Tampilan halaman berhasil di-refresh!', 'info', 2400);
+      showToast(err.message || 'Tampilan halaman berhasil di-refresh!', 'info', 2800);
     } finally {
       iconEl?.classList.remove('is-spinning');
     }
@@ -394,7 +396,7 @@ function initApp() {
   document.getElementById('btn-pull-sheet')?.addEventListener('click', async () => {
     try {
       showToast('Menarik data terbaru dari Google Spreadsheet...', 'info', 2200);
-      const res = await pullFromGoogleSheets();
+      const res = await pullFromGoogleSheets({ clearDirty: true });
       showToast(res.message, 'success');
       renderActiveTab();
     } catch (err) {
@@ -436,22 +438,42 @@ function initApp() {
   navigateToTab(initialRoute.tab, initialRoute.options, 'replace');
 
   // Sinkronisasi awal saat pertama kali dibuka jika URL Apps Script sudah terpasang:
-  // Jika ada perubahan lokal yang belum tersimpan (unsynced), kirim (push) ke Google Sheets terlebih dahulu agar tidak tertimpa data lama.
+  // SELALU tarik data terbaru dari Google Sheets terlebih dahulu dan lakukan Smart Merge
+  // agar browser yang baru dibuka tidak pernah menimpa Google Sheets dengan snapshot lama dari localStorage!
   if (store.settings.gasWebAppUrl) {
-    if (store.settings.lastSyncStatus === 'unsynced') {
-      pushToGoogleSheets()
-        .then(() => {
-          updateShellBadgesAndSyncStatus();
-        })
-        .catch(() => {});
-    } else {
-      pullFromGoogleSheets()
-        .then(() => {
-          renderActiveTab();
-        })
-        .catch(() => {});
-    }
+    pullFromGoogleSheets({ clearDirty: false })
+      .then(async () => {
+        renderActiveTab();
+        if (store.hasAnyDirtyChanges() && store.isAdmin()) {
+          try {
+            await pushToGoogleSheets();
+            renderActiveTab();
+          } catch (_) {}
+        }
+      })
+      .catch(() => {});
   }
+
+  // Auto-Refresh saat pengguna kembali ke tab browser (visibilitychange) apabila tidak sedang membuka modal form
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (!store.settings.gasWebAppUrl) return;
+    // Jangan ganggu jika user sedang membuka modal input/edit
+    if (document.querySelector('.modal-overlay')) return;
+    if (store.hasAnyDirtyChanges()) return;
+
+    pullFromGoogleSheets({ clearDirty: false })
+      .then(() => {
+        const activeEl = document.activeElement;
+        const isTypingInFilter = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
+        if (!isTypingInFilter && !document.querySelector('.modal-overlay')) {
+          renderActiveTab();
+        } else {
+          updateShellBadgesAndSyncStatus();
+        }
+      })
+      .catch(() => {});
+  });
 }
 
 if (document.readyState === 'loading') {
