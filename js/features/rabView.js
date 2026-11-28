@@ -9,12 +9,12 @@
  * Serta dilengkapi Popup Katalog Barang & Jasa (3.412+ item dari Sheet KATALOG) dengan Search, Checkbox, & Pagination!
  */
 
-import { store } from '../state/store.js?v=202719';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202719';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202719';
-import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202719';
-import { showToast } from '../components/toast.js?v=202719';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202719';
+import { store } from '../state/store.js?v=202720';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202720';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202720';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202720';
+import { showToast } from '../components/toast.js?v=202720';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202720';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -67,6 +67,12 @@ function matchesRabRowFilter(row, isPerDateMode = false) {
     if (isPerDateMode && row.dateIso) {
       const parts = String(row.dateIso).split('-');
       if (parts.length < 2 || parts[1] !== rabViewState.filterBulan) return false;
+    } else if (Array.isArray(row.groupDatesIso) && row.groupDatesIso.length > 0) {
+      const hasMonth = row.groupDatesIso.some(d => {
+        const parts = String(d).split('-');
+        return parts.length >= 2 && parts[1] === rabViewState.filterBulan;
+      });
+      if (!hasMonth) return false;
     } else {
       const rabItem = store.state.rabItems.find(it => it.id === row.rabId);
       const computed = rabItem ? store.computeRabItem(rabItem) : null;
@@ -414,7 +420,14 @@ function renderView1DefaultSpreadsheet(mountEl, rootContainer, rabSummaryRows) {
                 <td class="text-center">
                   <div style="display:flex; gap:4px; justify-content:center;">
                     <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${r.rabId}">Edit</button>
-                    <button type="button" class="btn btn-ghost-danger btn-xs" data-del-rab="${r.rabId}">&times;</button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost-danger btn-xs"
+                      data-del-rab-group="${r.rabId}"
+                      data-group-dates="${escapeHtml((r.groupDatesIso || []).join(','))}"
+                      data-group-tanggal-label="${escapeHtml(r.tanggal)}"
+                      title="${r.totalGroupsForItem > 1 ? `Hapus kelompok tanggal (${r.tanggal})` : 'Hapus item RAB'}"
+                    >&times;</button>
                   </div>
                 </td>
               </tr>
@@ -764,6 +777,51 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
     });
   });
 
+  mountEl.querySelectorAll('[data-del-rab-group]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rabId = btn.getAttribute('data-del-rab-group');
+      const groupDatesRaw = btn.getAttribute('data-group-dates') || '';
+      const groupTanggalLabel = btn.getAttribute('data-group-tanggal-label') || '';
+      const groupDatesList = groupDatesRaw.split(',').map(s => s.trim()).filter(Boolean);
+
+      const item = store.state.rabItems.find(r => r.id === rabId);
+      if (!item) return;
+      const computed = store.computeRabItem(item);
+      const remainingActiveCount = computed.activeAllocations.filter(a => !groupDatesList.includes(a.date)).length;
+
+      if (remainingActiveCount === 0) {
+        openConfirmModal({
+          title: 'Hapus Item Belanja RAB?',
+          messageHtml: 'Apakah Anda yakin ingin menghapus item belanja ini dari Rencana Anggaran Belanja?',
+          targetName: escapeHtml(item.itemBelanja),
+          subDetail: `${escapeHtml(computed.kegiatanNama)} • Total ${formatRupiah(computed.totalSetahun)}`,
+          warningText: 'Item belanja ini akan dihapus dari seluruh jadwal pelaksanaan kegiatan terkait.',
+          confirmText: 'Ya, Hapus Item RAB',
+          onConfirm: () => {
+            store.deleteRabItem(rabId);
+            showToast('Item RAB berhasil dihapus!', 'info');
+            renderRabView(rootContainer);
+          }
+        });
+      } else {
+        openConfirmModal({
+          title: 'Hapus Kelompok Tanggal RAB?',
+          messageHtml: `Hapus kelompok jadwal <strong>${escapeHtml(groupTanggalLabel)}</strong> dari item belanja ini?`,
+          targetName: escapeHtml(item.itemBelanja),
+          subDetail: `${escapeHtml(computed.kegiatanNama)} • Jadwal lain pada item ini tetap dipertahankan`,
+          confirmText: 'Ya, Hapus Jadwal Ini',
+          onConfirm: () => {
+            for (const dIso of groupDatesList) {
+              store.updateRabItemDateAllocation(rabId, dIso, { enabled: false });
+            }
+            showToast(`Kelompok jadwal (${groupTanggalLabel}) berhasil dihapus!`, 'info');
+            renderRabView(rootContainer);
+          }
+        });
+      }
+    });
+  });
+
   mountEl.querySelectorAll('[data-del-rab]').forEach(btn => {
     btn.addEventListener('click', () => {
       const rabId = btn.getAttribute('data-del-rab');
@@ -1077,6 +1135,51 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
     });
   });
 
+  mountEl.querySelectorAll('[data-del-rab-group]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rabId = btn.getAttribute('data-del-rab-group');
+      const groupDatesRaw = btn.getAttribute('data-group-dates') || '';
+      const groupTanggalLabel = btn.getAttribute('data-group-tanggal-label') || '';
+      const groupDatesList = groupDatesRaw.split(',').map(s => s.trim()).filter(Boolean);
+
+      const item = store.state.rabItems.find(r => r.id === rabId);
+      if (!item) return;
+      const computed = store.computeRabItem(item);
+      const remainingActiveCount = computed.activeAllocations.filter(a => !groupDatesList.includes(a.date)).length;
+
+      if (remainingActiveCount === 0) {
+        openConfirmModal({
+          title: 'Hapus Item Belanja RAB?',
+          messageHtml: 'Apakah Anda yakin ingin menghapus item belanja ini dari Rencana Anggaran Belanja?',
+          targetName: escapeHtml(item.itemBelanja),
+          subDetail: `${escapeHtml(computed.kegiatanNama)} • Total ${formatRupiah(computed.totalSetahun)}`,
+          warningText: 'Item belanja ini akan dihapus dari seluruh jadwal pelaksanaan kegiatan terkait.',
+          confirmText: 'Ya, Hapus Item RAB',
+          onConfirm: () => {
+            store.deleteRabItem(rabId);
+            showToast('Item RAB berhasil dihapus!', 'info');
+            renderRabView(rootContainer);
+          }
+        });
+      } else {
+        openConfirmModal({
+          title: 'Hapus Kelompok Tanggal RAB?',
+          messageHtml: `Hapus kelompok jadwal <strong>${escapeHtml(groupTanggalLabel)}</strong> dari item belanja ini?`,
+          targetName: escapeHtml(item.itemBelanja),
+          subDetail: `${escapeHtml(computed.kegiatanNama)} • Jadwal lain pada item ini tetap dipertahankan`,
+          confirmText: 'Ya, Hapus Jadwal Ini',
+          onConfirm: () => {
+            for (const dIso of groupDatesList) {
+              store.updateRabItemDateAllocation(rabId, dIso, { enabled: false });
+            }
+            showToast(`Kelompok jadwal (${groupTanggalLabel}) berhasil dihapus!`, 'info');
+            renderRabView(rootContainer);
+          }
+        });
+      }
+    });
+  });
+
   mountEl.querySelectorAll('[data-del-rab]').forEach(btn => {
     btn.addEventListener('click', () => {
       const rabId = btn.getAttribute('data-del-rab');
@@ -1384,6 +1487,7 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
         const satuan = qtyKetInput.value.trim() || 'Orang';
         let totalQty = 0;
         let activeCount = 0;
+        const qtyGroupCounts = new Map();
 
         allocations.forEach((alloc, idx) => {
           const rowSubtotalEl = tbodyContainer.querySelector(`[data-row-subtotal="${idx}"]`);
@@ -1394,6 +1498,7 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
           if (alloc.enabled && rowQty > 0) {
             totalQty += rowQty;
             activeCount++;
+            qtyGroupCounts.set(rowQty, (qtyGroupCounts.get(rowQty) || 0) + 1);
           }
           if (rowSatuanEl) {
             rowSatuanEl.textContent = satuan;
@@ -1409,7 +1514,14 @@ function openRabModal(existingItem = null, defaultKegiatanId = '', onSaved) {
         }
 
         headerLabel.textContent = `4. Tanggal Pelaksanaan (${activeCount} dari ${allocations.length} Tanggal Dicentang)`;
-        qtySetahunEl.textContent = `Total Volume: ${formatNumber(totalQty)} ${satuan} (${activeCount} Kali Pelaksanaan × Harga ${formatRupiah(harga)})`;
+        if (qtyGroupCounts.size > 1) {
+          const groupBreakdown = [...qtyGroupCounts.entries()]
+            .map(([q, c]) => `${c} tgl × ${formatNumber(q)} ${satuan}`)
+            .join(' + ');
+          qtySetahunEl.textContent = `Total Volume: ${formatNumber(totalQty)} ${satuan} (${groupBreakdown} → Otomatis ${qtyGroupCounts.size} baris di Sheet RAB)`;
+        } else {
+          qtySetahunEl.textContent = `Total Volume: ${formatNumber(totalQty)} ${satuan} (${activeCount} Kali Pelaksanaan × Harga ${formatRupiah(harga)})`;
+        }
         totalSetahunEl.textContent = formatRupiah(totalQty * harga);
       }
 

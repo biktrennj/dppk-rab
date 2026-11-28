@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202719';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202719';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202719';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202720';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202720';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202720';
 
 class Store {
   constructor() {
@@ -1214,31 +1214,64 @@ class Store {
       }
     }
 
-    // 1. BARIS RINGKAS PER ITEM BELANJA (Tampilan 1: Tanggal pelaksanaan jadi satu kolom: "15 April 2027, 15 Agustus 2027, 15 Oktober 2027")
+    // 1. BARIS RINGKAS PER ITEM BELANJA (Tampilan 1 & Google Sheet RAB)
+    // Jika dalam 1 item belanja terdapat kuantitas yang berbeda-beda antar tanggal
+    // (contoh: Tgl 1 = 5, Tgl 2 = 10, Tgl 3 = 5, Tgl 4 = 10),
+    // sistem otomatis mengelompokkannya berdasarkan Kuantitas yang sama sehingga menghasilkan
+    // baris-baris yang rapi & 100% akurat di Sheet RAB:
+    // - Baris A: "1 Januari 2027, 3 Januari 2027" | Qty: 5  | Frek: 2 Kali | Vol: 10
+    // - Baris B: "2 Januari 2027, 4 Januari 2027" | Qty: 10 | Frek: 2 Kali | Vol: 20
     const rabSummaryRows = [];
     let summaryNo = 1;
     for (const item of this.getAllComputedRabItems()) {
       if (item.activeAllocations.length === 0) continue;
-      rabSummaryRows.push({
-        no: summaryNo++,
-        rabId: item.id,
-        kegiatanId: item.kegiatanId,
-        satker: item.satker,
-        subSatker: item.subSatker,
-        program: item.programNama,
-        kegiatan: item.kegiatanNama,
-        tanggal: item.tanggalGabungan,
-        itemBelanja: item.itemBelanja,
-        kuantitasJml: item.kuantitasJml,
-        kuantitasKet: item.kuantitasKet,
-        frekuensiJml: item.frekuensiJml,
-        frekuensiKet: item.frekuensiKet || 'Kali',
-        volume: item.volume,
-        hargaSatuan: item.hargaSatuan,
-        jumlah: item.jumlah,
-        isUniformQty: item.isUniformQty,
-        frekuensiRealCount: item.frekuensiRealCount
-      });
+
+      // Kelompokkan tanggal pelaksanaan aktif berdasarkan angka kuantitas (qty) sesuai urutan kemunculan
+      const qtyGroupsMap = new Map();
+      for (const alloc of item.activeAllocations) {
+        const qtyVal = Number(alloc.qty) || 0;
+        if (qtyVal <= 0) continue;
+        if (!qtyGroupsMap.has(qtyVal)) {
+          qtyGroupsMap.set(qtyVal, []);
+        }
+        qtyGroupsMap.get(qtyVal).push(alloc.date);
+      }
+
+      const totalGroupsForItem = qtyGroupsMap.size;
+      let groupIndex = 0;
+
+      for (const [qtyVal, groupDates] of qtyGroupsMap.entries()) {
+        groupIndex++;
+        const sortedGroupDates = [...groupDates].sort();
+        const tanggalGroupFormatted = sortedGroupDates.map(d => formatDateIndo(d, false)).join(', ');
+        const freqCount = sortedGroupDates.length;
+        const volumeGroup = qtyVal * freqCount;
+        const jumlahGroup = volumeGroup * item.hargaSatuan;
+
+        rabSummaryRows.push({
+          no: summaryNo++,
+          rabId: item.id,
+          kegiatanId: item.kegiatanId,
+          satker: item.satker,
+          subSatker: item.subSatker,
+          program: item.programNama,
+          kegiatan: item.kegiatanNama,
+          tanggal: tanggalGroupFormatted,
+          groupDatesIso: sortedGroupDates,
+          groupIndex,
+          totalGroupsForItem,
+          itemBelanja: item.itemBelanja,
+          kuantitasJml: qtyVal,
+          kuantitasKet: item.kuantitasKet,
+          frekuensiJml: freqCount,
+          frekuensiKet: item.frekuensiKet || 'Kali',
+          volume: volumeGroup,
+          hargaSatuan: item.hargaSatuan,
+          jumlah: jumlahGroup,
+          isUniformQty: totalGroupsForItem <= 1,
+          frekuensiRealCount: freqCount
+        });
+      }
     }
 
     // 2. BARIS RINCI PER TANGGAL PELAKSANAAN (Tampilan 2: Setiap Tanggal Pelaksanaan jadi 1 baris tersendiri)
