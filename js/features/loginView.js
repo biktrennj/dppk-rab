@@ -108,17 +108,12 @@ export function renderLoginPage(onLoginSuccess) {
           </button>
         </form>
 
-        <div class="login-demo-hint">
-          <div class="text-xs text-muted" style="margin-bottom:8px; font-weight:600;">
-            Pintasan Akun Bawaan (Bisa dikelola di menu <strong>Users</strong>):
+        <div class="login-demo-hint" style="text-align:center;">
+          <div class="text-xs text-muted" style="font-weight:600; margin-bottom:2px;">
+            Developed by
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-secondary btn-xs" data-quick-login="admin">
-              Isi Akun Admin (admin / 123)
-            </button>
-            <button type="button" class="btn btn-secondary btn-xs" data-quick-login="reader">
-              Isi Akun Reader (reader / 123)
-            </button>
+          <div style="font-size:13.5px; font-weight:800; color:var(--primary-700); letter-spacing:0.01em;">
+            @biktren.nj
           </div>
         </div>
       </div>
@@ -133,16 +128,6 @@ export function renderLoginPage(onLoginSuccess) {
 
   togglePassBtn?.addEventListener('click', () => {
     passInp.type = passInp.type === 'password' ? 'text' : 'password';
-  });
-
-  overlay.querySelectorAll('[data-quick-login]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const targetUser = btn.getAttribute('data-quick-login');
-      const found = store.getUsers().find(u => u.username.toLowerCase() === targetUser);
-      userInp.value = found ? found.username : targetUser;
-      passInp.value = found ? found.password : '123';
-      errorBox.style.display = 'none';
-    });
   });
 
   form?.addEventListener('submit', (e) => {
