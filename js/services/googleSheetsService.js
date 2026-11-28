@@ -10,9 +10,9 @@
  * langsung di Google Spreadsheet terbaca 100% ke dalam aplikasi.
  */
 
-import { store } from '../state/store.js?v=202721';
-import { INITIAL_SEED_DATA } from '../config/constants.js?v=202721';
-import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202721';
+import { store } from '../state/store.js?v=202722';
+import { INITIAL_SEED_DATA } from '../config/constants.js?v=202722';
+import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202722';
 
 /**
  * Mengambil data dari Google Sheets:
@@ -318,6 +318,21 @@ function normalizeText(str) {
   return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+function buildDeterministicId(prefix, rawKey, usedSet) {
+  const slug = String(rawKey || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72) || 'item';
+  let candidate = `${prefix}-${slug}`;
+  let seq = 2;
+  while (usedSet && usedSet.has(candidate)) {
+    candidate = `${prefix}-${slug}-${seq++}`;
+  }
+  if (usedSet) usedSet.add(candidate);
+  return candidate;
+}
+
 /**
  * Merekonstruksi struktur relasional (Program -> Kegiatan -> RAB) langsung dari baris-baris
  * Google Sheet `DPPK` dan `RAB`, sambil mempertahankan data Users & Katalog dari `cloudMasterData`.
@@ -353,6 +368,9 @@ export function reconstructStateFromSheetRows(dppkRows = [], rabRows = [], cloud
   const programs = [];
   const kegiatans = [];
   const rabItems = [];
+  const usedProgIds = new Set();
+  const usedKegIds = new Set();
+  const usedRabIds = new Set();
 
   function findOrCreateProgram(rawProgText) {
     const cleanText = String(rawProgText || '').trim();
@@ -378,7 +396,7 @@ export function reconstructStateFromSheetRows(dppkRows = [], rabRows = [], cloud
       : `${kode}. ${cleanWithoutCode || cleanText}`;
 
     const newProg = {
-      id: generateId('prog'),
+      id: buildDeterministicId('prog', `${kode}-${formattedNama}`, usedProgIds),
       kode,
       nama: formattedNama
     };
@@ -440,7 +458,7 @@ export function reconstructStateFromSheetRows(dppkRows = [], rabRows = [], cloud
       const tanggalList = parseSheetDateStringToList(row.waktu);
 
       kegiatans.push({
-        id: generateId('keg'),
+        id: buildDeterministicId('keg', `${kode}-${rawSatker}-${rawSubSatker}-${formattedKegNama}`, usedKegIds),
         programId: currentProgram.id,
         kode,
         satker: rawSatker,
@@ -510,13 +528,14 @@ export function reconstructStateFromSheetRows(dppkRows = [], rabRows = [], cloud
       const siblingCount = kegiatans.filter(k => k.programId === progForRab.id).length;
       const newKode = rKode || `${progForRab.kode}.${siblingCount + 1}`;
       const cleanName = String(r.kegiatan).trim().replace(new RegExp(`^${newKode.replace('.', '\\.')}\\.?\\s*`), '').trim();
+      const formattedNewKegNama = `${newKode}. ${cleanName || r.kegiatan}`;
       const newKeg = {
-        id: generateId('keg'),
+        id: buildDeterministicId('keg', `${newKode}-${r.satker || ''}-${r.subSatker || ''}-${formattedNewKegNama}`, usedKegIds),
         programId: progForRab.id,
         kode: newKode,
         satker: String(r.satker || '').trim(),
         subSatker: String(r.subSatker || '').trim(),
-        nama: `${newKode}. ${cleanName || r.kegiatan}`,
+        nama: formattedNewKegNama,
         indikator: '',
         sasaran: '',
         tanggalList: parseSheetDateStringToList(r.tanggal)
@@ -620,7 +639,7 @@ export function reconstructStateFromSheetRows(dppkRows = [], rabRows = [], cloud
       }));
 
       rabItems.push({
-        id: generateId('rab'),
+        id: buildDeterministicId('rab', `${matchedKeg.id}-${rawItemName}`, usedRabIds),
         kegiatanId: matchedKeg.id,
         itemBelanja: rawItemName || 'Item Belanja',
         jenisBelanja,

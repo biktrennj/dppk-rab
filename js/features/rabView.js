@@ -8,12 +8,12 @@
  * sehingga klik "N Item RAB" di DPPK tetap berada di menu Data DPPK dan tombol Back kembali ke Tabel Utama DPPK.
  */
 
-import { store } from '../state/store.js?v=202721';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202721';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202721';
-import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202721';
-import { showToast } from '../components/toast.js?v=202721';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202721';
+import { store } from '../state/store.js?v=202722';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202722';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202722';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202722';
+import { showToast } from '../components/toast.js?v=202722';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202722';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -869,6 +869,19 @@ function bindCommonFilterEvents(mountEl, rootContainer, navigateToTab = null) {
  * Menampilkan Tombol Kembali ke Tabel DPPK, Tabel Info Kegiatan, Rekap Setahun, & Kartu Biru Per Waktu
  * ============================================================================
  */
+function findKegiatanByIdentifier(kegiatans, identifier) {
+  if (!identifier) return null;
+  const raw = String(identifier).trim();
+  const norm = raw.toLowerCase();
+  return (
+    kegiatans.find(k => k.id === raw) ||
+    kegiatans.find(k => String(k.kode || '').trim().toLowerCase() === norm) ||
+    kegiatans.find(k => String(k.nama || '').trim().toLowerCase() === norm) ||
+    kegiatans.find(k => norm.includes(String(k.kode || '').trim().toLowerCase().replace('.', '-'))) ||
+    null
+  );
+}
+
 export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { onBackToDppk, onSelectKegiatan, onRefreshView }) {
   const kegiatans = store.state.kegiatans;
   if (kegiatans.length === 0) {
@@ -882,7 +895,7 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
     return;
   }
 
-  const keg = kegiatans.find(k => k.id === selectedKegiatanId) || kegiatans[0];
+  const keg = findKegiatanByIdentifier(kegiatans, selectedKegiatanId) || kegiatans[0];
   const prog = store.state.programs.find(p => p.id === keg.programId);
   const items = store.getRabItemsByKegiatan(keg.id);
   const totalSetahunKegiatan = items.reduce((sum, item) => sum + item.totalSetahun, 0);
