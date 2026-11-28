@@ -11,56 +11,88 @@
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202725';
-import { renderDashboardView } from './features/dashboardView.js?v=202725';
-import { renderDppkView } from './features/dppkView.js?v=202725';
-import { renderRabView } from './features/rabView.js?v=202725';
-import { renderKalenderView } from './features/kalenderView.js?v=202725';
-import { renderMasterDataView } from './features/masterDataView.js?v=202725';
-import { renderUsersView } from './features/usersView.js?v=202725';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202725';
-import { renderLoginPage } from './features/loginView.js?v=202725';
-import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202725';
-import { showToast } from './components/toast.js?v=202725';
-import { APP_CONFIG } from './config/constants.js?v=202725';
+import { store } from './state/store.js?v=202726';
+import { renderDashboardView } from './features/dashboardView.js?v=202726';
+import { renderDppkView } from './features/dppkView.js?v=202726';
+import { renderRabView } from './features/rabView.js?v=202726';
+import { renderKalenderView } from './features/kalenderView.js?v=202726';
+import { renderMasterDataView } from './features/masterDataView.js?v=202726';
+import { renderUsersView } from './features/usersView.js?v=202726';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202726';
+import { renderLoginPage } from './features/loginView.js?v=202726';
+import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202726';
+import { showToast } from './components/toast.js?v=202726';
+import { APP_CONFIG } from './config/constants.js?v=202726';
+
+const APP_BRAND_TITLE = 'Perencanaan Biktren 2027';
 
 const TAB_META = {
   dashboard: {
     slug: 'dashboard',
+    pageTitle: 'Dashboard',
     title: 'Dashboard Ringkasan Perencanaan & Anggaran',
     subtitle: 'Rekapitulasi otomatis DPPK (Program & Kegiatan) beserta Rencana Anggaran Belanja (RAB)'
   },
   dppk: {
     slug: 'dppk',
+    pageTitle: 'Data DPPK',
     title: 'Data DPPK — Dokumen Perencanaan Program & Kegiatan',
     subtitle: 'Pilih Satker & Sub Satker, kelola Program, Kegiatan, Indikator, Sasaran, dan Multi-Tanggal Pelaksanaan'
   },
   rab: {
     slug: 'rab',
+    pageTitle: 'RAB & Rincian',
     title: 'RAB & Rincian Bulanan — Rencana Anggaran Belanja',
     subtitle: 'Rincian item belanja per Kegiatan dengan 2 tampilan tabel (Tabel RAB Spreadsheet & Tabel Rincian Per Tanggal)'
   },
   kalender: {
     slug: 'kalender',
+    pageTitle: 'Kalender Kerja',
     title: 'Kalender Kerja — Jadwal Pelaksanaan Program & Kegiatan',
     subtitle: 'Visualisasi kalender bulanan & tahunan lengkap dengan penanggalan Hijriyah dan rincian jadwal kegiatan'
   },
   master: {
     slug: 'master',
+    pageTitle: 'Master Data',
     title: 'Master Data Satuan Kerja & Katalog Belanja',
     subtitle: 'Kelola daftar referensi Satuan Kerja, Sub Satuan Kerja, dan 3.412+ standar harga Katalog'
   },
   users: {
     slug: 'users',
+    pageTitle: 'Manajemen Users',
     title: 'Manajemen Users — Akun Admin & Reader',
     subtitle: 'Kelola daftar pengguna aplikasi (Nama Lengkap, Username, Password, serta Kategori Admin & Reader)'
   },
   sync: {
     slug: 'pengaturan',
+    pageTitle: 'Pengaturan',
     title: 'Pengaturan & Koneksi Database Google Sheets',
     subtitle: ' Pengaturan batas waktu input perencanaan dan sinkronisasi dua arah Google Spreadsheet'
   }
 };
+
+function updateDocumentPageTitle(tabName, options = {}) {
+  if (!store.isLoggedIn()) {
+    document.title = `Login — ${APP_BRAND_TITLE}`;
+    return;
+  }
+  const meta = TAB_META[tabName] || TAB_META.dashboard;
+  if (tabName === 'dppk' && options && options.detailKegiatanId) {
+    const rawId = String(options.detailKegiatanId).trim();
+    const norm = rawId.toLowerCase();
+    const keg =
+      store.state.kegiatans.find(k => k.id === rawId) ||
+      store.state.kegiatans.find(k => String(k.kode || '').trim().toLowerCase() === norm) ||
+      store.state.kegiatans.find(k => String(k.nama || '').trim().toLowerCase() === norm);
+    if (keg && keg.nama) {
+      document.title = `${keg.nama} — Data DPPK | ${APP_BRAND_TITLE}`;
+      return;
+    }
+    document.title = `Detail Rincian Kegiatan — Data DPPK | ${APP_BRAND_TITLE}`;
+    return;
+  }
+  document.title = `${meta.pageTitle} — ${APP_BRAND_TITLE}`;
+}
 
 const SLUG_TO_TAB = {
   dashboard: 'dashboard',
@@ -190,12 +222,13 @@ export function navigateToTab(tabName, options = {}, historyMode = 'push') {
   // Tutup sidebar mobile jika terbuka
   closeMobileSidebar();
 
-  // Update judul topbar
+  // Update judul topbar & judul tab browser (document.title)
   const meta = TAB_META[tabName];
   const titleEl = document.getElementById('topbar-title');
   const subtitleEl = document.getElementById('topbar-subtitle');
   if (titleEl) titleEl.textContent = meta.title;
   if (subtitleEl) subtitleEl.textContent = meta.subtitle;
+  updateDocumentPageTitle(currentTab, currentTabOptions);
 
   renderActiveTab();
 }
@@ -205,6 +238,7 @@ function renderActiveTab() {
   if (!container) return;
 
   updateShellBadgesAndSyncStatus();
+  updateDocumentPageTitle(currentTab, currentTabOptions);
 
   if (!store.isLoggedIn()) {
     renderLoginPage(() => {

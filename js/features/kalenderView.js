@@ -13,7 +13,7 @@
  *   - Kolom: TANGGAL | PROGRAM & KEGIATAN | ANGGARAN | PIC & UNIT | WILAYAH KERJA | AKSI (Detail)
  */
 
-import { store } from '../state/store.js?v=202725';
+import { store } from '../state/store.js?v=202726';
 import {
   BULAN_INDO,
   BULAN_PENDEK,
@@ -22,8 +22,8 @@ import {
   formatDateIndo,
   getHijriDateParts,
   escapeHtml
-} from '../utils/formatters.js?v=202725';
-import { openModal } from '../components/modal.js?v=202725';
+} from '../utils/formatters.js?v=202726';
+import { openModal } from '../components/modal.js?v=202726';
 
 let kalenderState = store.getUiState('kalenderState', {
   userChangedPeriod: false,
