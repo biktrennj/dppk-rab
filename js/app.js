@@ -11,20 +11,18 @@
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202726';
-import { renderDashboardView } from './features/dashboardView.js?v=202726';
-import { renderDppkView } from './features/dppkView.js?v=202726';
-import { renderRabView } from './features/rabView.js?v=202726';
-import { renderKalenderView } from './features/kalenderView.js?v=202726';
-import { renderMasterDataView } from './features/masterDataView.js?v=202726';
-import { renderUsersView } from './features/usersView.js?v=202726';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202726';
-import { renderLoginPage } from './features/loginView.js?v=202726';
-import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202726';
-import { showToast } from './components/toast.js?v=202726';
-import { APP_CONFIG } from './config/constants.js?v=202726';
-
-const APP_BRAND_TITLE = 'Perencanaan Biktren 2027';
+import { store } from './state/store.js?v=202727';
+import { renderDashboardView } from './features/dashboardView.js?v=202727';
+import { renderDppkView } from './features/dppkView.js?v=202727';
+import { renderRabView } from './features/rabView.js?v=202727';
+import { renderKalenderView } from './features/kalenderView.js?v=202727';
+import { renderMasterDataView } from './features/masterDataView.js?v=202727';
+import { renderUsersView } from './features/usersView.js?v=202727';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202727';
+import { renderLoginPage } from './features/loginView.js?v=202727';
+import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202727';
+import { showToast } from './components/toast.js?v=202727';
+import { APP_CONFIG } from './config/constants.js?v=202727';
 
 const TAB_META = {
   dashboard: {
@@ -59,7 +57,7 @@ const TAB_META = {
   },
   users: {
     slug: 'users',
-    pageTitle: 'Manajemen Users',
+    pageTitle: 'Users',
     title: 'Manajemen Users — Akun Admin & Reader',
     subtitle: 'Kelola daftar pengguna aplikasi (Nama Lengkap, Username, Password, serta Kategori Admin & Reader)'
   },
@@ -73,7 +71,7 @@ const TAB_META = {
 
 function updateDocumentPageTitle(tabName, options = {}) {
   if (!store.isLoggedIn()) {
-    document.title = `Login — ${APP_BRAND_TITLE}`;
+    document.title = 'Login';
     return;
   }
   const meta = TAB_META[tabName] || TAB_META.dashboard;
@@ -85,13 +83,13 @@ function updateDocumentPageTitle(tabName, options = {}) {
       store.state.kegiatans.find(k => String(k.kode || '').trim().toLowerCase() === norm) ||
       store.state.kegiatans.find(k => String(k.nama || '').trim().toLowerCase() === norm);
     if (keg && keg.nama) {
-      document.title = `${keg.nama} — Data DPPK | ${APP_BRAND_TITLE}`;
+      document.title = keg.nama;
       return;
     }
-    document.title = `Detail Rincian Kegiatan — Data DPPK | ${APP_BRAND_TITLE}`;
+    document.title = 'Data DPPK';
     return;
   }
-  document.title = `${meta.pageTitle} — ${APP_BRAND_TITLE}`;
+  document.title = meta.pageTitle;
 }
 
 const SLUG_TO_TAB = {
