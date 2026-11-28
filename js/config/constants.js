@@ -11,6 +11,7 @@ export const APP_CONFIG = {
   defaultSpreadsheetUrl: 'https://docs.google.com/spreadsheets/d/10iq3XGGjIlgOYo08WsIVDma_EdIo_V4_3Mn8vlfrsyg/edit?usp=sharing',
   defaultGasWebAppUrl: 'https://script.google.com/macros/s/AKfycbxGBsmYk5Imj9_oacMmbpoJPnZhgep2SuOpQUqq3bbGkGnrW99AZb_ucH-R6vy1_mdc/exec',
   defaultDeploymentId: 'AKfycbxGBsmYk5Imj9_oacMmbpoJPnZhgep2SuOpQUqq3bbGkGnrW99AZb_ucH-R6vy1_mdc',
+  sessionTimeoutMs: 30 * 60 * 1000, // 30 menit tidak ada aktivitas -> otomatis logout
   storageKeys: {
     state: 'perencanaan2027_state_v2',
     settings: 'perencanaan2027_settings_v2',

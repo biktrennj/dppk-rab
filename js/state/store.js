@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202724';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202724';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202724';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202725';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202725';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202725';
 
 function normalizeCompareText(str) {
   return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -42,6 +42,8 @@ class Store {
     this.dirtyTracker = this.loadDirtyTracker();
     this.state = this.loadState();
     this.settings = this.loadSettings();
+    this.sessionExpiredOnStartup = false;
+    this.lastActivityWriteAt = 0;
     this.currentUser = this.loadAuthSession();
   }
 
@@ -307,22 +309,43 @@ class Store {
     return seed;
   }
 
+  getSessionTimeoutMs() {
+    return Number(APP_CONFIG.sessionTimeoutMs) || (30 * 60 * 1000);
+  }
+
   loadAuthSession() {
     try {
       const raw = localStorage.getItem(APP_CONFIG.storageKeys.authSession);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.username) {
+          const timeoutMs = this.getSessionTimeoutMs();
+          const now = Date.now();
+          const lastActiveAt = Number(parsed.lastActivityAt) || Number(parsed.loginAt) || 0;
+
+          // Cek kebijakan sesi saat browser ditutup dan dibuka kembali:
+          // Jika sudah tidak ada aktivitas melebihi 30 menit, otomatis hapus sesi (logout)
+          if (lastActiveAt > 0 && (now - lastActiveAt) >= timeoutMs) {
+            this.sessionExpiredOnStartup = true;
+            localStorage.removeItem(APP_CONFIG.storageKeys.authSession);
+            return null;
+          }
+
           // Pastikan user masih ada di daftar users
           const users = this.getUsers();
           const matched = users.find(u => u.username.toLowerCase() === String(parsed.username).toLowerCase());
           if (matched) {
-            return {
+            const refreshedSession = {
               id: matched.id,
               namaLengkap: matched.namaLengkap,
               username: matched.username,
-              role: matched.role
+              role: matched.role,
+              loginAt: Number(parsed.loginAt) || now,
+              lastActivityAt: now
             };
+            this.lastActivityWriteAt = now;
+            localStorage.setItem(APP_CONFIG.storageKeys.authSession, JSON.stringify(refreshedSession));
+            return refreshedSession;
           }
         }
       }
@@ -333,20 +356,69 @@ class Store {
   saveAuthSession(userObj) {
     try {
       if (userObj) {
+        const now = Date.now();
         const sessionUser = {
           id: userObj.id,
           namaLengkap: userObj.namaLengkap,
           username: userObj.username,
-          role: userObj.role
+          role: userObj.role,
+          loginAt: Number(userObj.loginAt) || now,
+          lastActivityAt: now
         };
         this.currentUser = sessionUser;
+        this.lastActivityWriteAt = now;
+        this.sessionExpiredOnStartup = false;
         localStorage.setItem(APP_CONFIG.storageKeys.authSession, JSON.stringify(sessionUser));
       } else {
         this.currentUser = null;
+        this.lastActivityWriteAt = 0;
         localStorage.removeItem(APP_CONFIG.storageKeys.authSession);
       }
     } catch (e) {}
     this.notify();
+  }
+
+  /**
+   * Mereset waktu timeout sesi saat pengguna aktif berinteraksi dengan aplikasi.
+   * Penulisan ke localStorage di-throttle setiap 15 detik agar performa tetap ringan
+   * sekaligus tersinkron antar tab browser.
+   */
+  recordUserActivity(forceWrite = false) {
+    if (!this.currentUser || !this.currentUser.username) return;
+    const now = Date.now();
+    this.currentUser.lastActivityAt = now;
+
+    if (forceWrite || (now - (this.lastActivityWriteAt || 0)) >= 15000) {
+      this.lastActivityWriteAt = now;
+      try {
+        localStorage.setItem(APP_CONFIG.storageKeys.authSession, JSON.stringify(this.currentUser));
+      } catch (e) {}
+    }
+  }
+
+  /**
+   * Mengecek apakah sesi pengguna telah melewati batas waktu tidak aktif (30 menit).
+   * Memperhitungkan juga aktivitas terbaru dari tab browser lain melalui localStorage.
+   */
+  hasSessionTimedOut() {
+    if (!this.currentUser || !this.currentUser.username) return false;
+    const timeoutMs = this.getSessionTimeoutMs();
+    const now = Date.now();
+    let lastActiveAt = Number(this.currentUser.lastActivityAt) || Number(this.currentUser.loginAt) || now;
+
+    try {
+      const raw = localStorage.getItem(APP_CONFIG.storageKeys.authSession);
+      if (!raw) {
+        return true;
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && Number(parsed.lastActivityAt) > lastActiveAt) {
+        lastActiveAt = Number(parsed.lastActivityAt);
+        this.currentUser.lastActivityAt = lastActiveAt;
+      }
+    } catch (e) {}
+
+    return (now - lastActiveAt) >= timeoutMs;
   }
 
   isLoggedIn() {

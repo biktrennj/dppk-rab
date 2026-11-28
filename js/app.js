@@ -11,17 +11,18 @@
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202724';
-import { renderDashboardView } from './features/dashboardView.js?v=202724';
-import { renderDppkView } from './features/dppkView.js?v=202724';
-import { renderRabView } from './features/rabView.js?v=202724';
-import { renderKalenderView } from './features/kalenderView.js?v=202724';
-import { renderMasterDataView } from './features/masterDataView.js?v=202724';
-import { renderUsersView } from './features/usersView.js?v=202724';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202724';
-import { renderLoginPage } from './features/loginView.js?v=202724';
-import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202724';
-import { showToast } from './components/toast.js?v=202724';
+import { store } from './state/store.js?v=202725';
+import { renderDashboardView } from './features/dashboardView.js?v=202725';
+import { renderDppkView } from './features/dppkView.js?v=202725';
+import { renderRabView } from './features/rabView.js?v=202725';
+import { renderKalenderView } from './features/kalenderView.js?v=202725';
+import { renderMasterDataView } from './features/masterDataView.js?v=202725';
+import { renderUsersView } from './features/usersView.js?v=202725';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202725';
+import { renderLoginPage } from './features/loginView.js?v=202725';
+import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202725';
+import { showToast } from './components/toast.js?v=202725';
+import { APP_CONFIG } from './config/constants.js?v=202725';
 
 const TAB_META = {
   dashboard: {
@@ -303,7 +304,78 @@ function updateShellBadgesAndSyncStatus() {
   }
 }
 
+let inactivityCheckInterval = null;
+
+function handleAutomaticSessionExpiry() {
+  if (!store.isLoggedIn()) return;
+
+  // Tutup seluruh modal dialog yang sedang terbuka agar layar bersih saat kembali ke halaman login
+  document.querySelectorAll('.modal-overlay').forEach(el => el.remove());
+
+  store.logout();
+  updateShellBadgesAndSyncStatus();
+  showToast('Sesi Anda telah berakhir karena tidak ada aktivitas selama 30 menit. Silakan login kembali.', 'info', 5500);
+  renderLoginPage(() => {
+    store.recordUserActivity(true);
+    updateShellBadgesAndSyncStatus();
+    navigateToTab(currentTab, currentTabOptions, 'replace');
+  });
+}
+
+function initInactivitySessionMonitor() {
+  // Jika saat browser dibuka kembali sesi sebelumnya sudah kedaluwarsa (> 30 menit tidak aktif)
+  if (store.sessionExpiredOnStartup) {
+    store.sessionExpiredOnStartup = false;
+    setTimeout(() => {
+      showToast('Sesi login sebelumnya telah berakhir (tidak ada aktivitas > 30 menit). Silakan masuk kembali.', 'info', 5000);
+    }, 350);
+  }
+
+  const onUserActivity = () => {
+    if (!store.isLoggedIn()) return;
+    // Jika ternyata sudah melewati batas 30 menit saat user baru kembali menyentuh layar/mouse, langsung logout
+    if (store.hasSessionTimedOut()) {
+      handleAutomaticSessionExpiry();
+      return;
+    }
+    store.recordUserActivity(false);
+  };
+
+  // Pantau aktivitas pengguna untuk mereset waktu timeout
+  const activityEvents = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click', 'input'];
+  activityEvents.forEach(evtName => {
+    window.addEventListener(evtName, onUserActivity, { passive: true });
+  });
+
+  // Cek berkala setiap 15 detik apakah sesi sudah melewati 30 menit tanpa aktivitas
+  if (inactivityCheckInterval) clearInterval(inactivityCheckInterval);
+  inactivityCheckInterval = setInterval(() => {
+    if (store.isLoggedIn() && store.hasSessionTimedOut()) {
+      handleAutomaticSessionExpiry();
+    }
+  }, 15000);
+
+  // Sinkronisasi status login/logout & aktivitas antar tab browser
+  window.addEventListener('storage', (e) => {
+    if (e.key === APP_CONFIG.storageKeys.authSession) {
+      if (!e.newValue && store.isLoggedIn()) {
+        // User logout atau sesi habis di tab lain
+        document.querySelectorAll('.modal-overlay').forEach(el => el.remove());
+        store.currentUser = null;
+        updateShellBadgesAndSyncStatus();
+        renderLoginPage(() => {
+          store.recordUserActivity(true);
+          updateShellBadgesAndSyncStatus();
+          renderActiveTab();
+        });
+      }
+    }
+  });
+}
+
 function initApp() {
+  initInactivitySessionMonitor();
+
   // Sidebar & Mobile Bottom Bar navigation clicks
   document.querySelectorAll('.nav-item[data-tab], .mobile-nav-item[data-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -457,6 +529,10 @@ function initApp() {
   // Auto-Refresh saat pengguna kembali ke tab browser (visibilitychange) apabila tidak sedang membuka modal form
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    if (store.isLoggedIn() && store.hasSessionTimedOut()) {
+      handleAutomaticSessionExpiry();
+      return;
+    }
     if (!store.settings.gasWebAppUrl) return;
     // Jangan ganggu jika user sedang membuka modal input/edit
     if (document.querySelector('.modal-overlay')) return;
