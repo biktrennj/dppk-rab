@@ -1,52 +1,149 @@
 /**
- * Main Application Entry Point & Modular Router
- * Mengkoordinasikan autentikasi Login (Admin & Reader), navigasi antar fitur
- * (Dashboard, DPPK, RAB, Kalender Kerja, Master Data, Users, Pengaturan Sheet)
+ * Main Application Entry Point & Clean URL Router (History API)
+ * Mengkoordinasikan autentikasi Login (Admin & Reader), navigasi antar fitur dengan URL berbeda per menu:
+ * - /dashboard
+ * - /dppk (serta /dppk?kegiatan=ID untuk Detail Rincian RAB & Waktu Pelaksanaan Per Kegiatan)
+ * - /rab
+ * - /kalender
+ * - /master
+ * - /users
+ * - /pengaturan
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202720';
-import { renderDashboardView } from './features/dashboardView.js?v=202720';
-import { renderDppkView } from './features/dppkView.js?v=202720';
-import { renderRabView } from './features/rabView.js?v=202720';
-import { renderKalenderView } from './features/kalenderView.js?v=202720';
-import { renderMasterDataView } from './features/masterDataView.js?v=202720';
-import { renderUsersView } from './features/usersView.js?v=202720';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202720';
-import { renderLoginPage } from './features/loginView.js?v=202720';
-import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202720';
-import { showToast } from './components/toast.js?v=202720';
+import { store } from './state/store.js?v=202721';
+import { renderDashboardView } from './features/dashboardView.js?v=202721';
+import { renderDppkView } from './features/dppkView.js?v=202721';
+import { renderRabView } from './features/rabView.js?v=202721';
+import { renderKalenderView } from './features/kalenderView.js?v=202721';
+import { renderMasterDataView } from './features/masterDataView.js?v=202721';
+import { renderUsersView } from './features/usersView.js?v=202721';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202721';
+import { renderLoginPage } from './features/loginView.js?v=202721';
+import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202721';
+import { showToast } from './components/toast.js?v=202721';
 
 const TAB_META = {
   dashboard: {
+    slug: 'dashboard',
     title: 'Dashboard Ringkasan Perencanaan & Anggaran',
     subtitle: 'Rekapitulasi otomatis DPPK (Program & Kegiatan) beserta Rencana Anggaran Belanja (RAB)'
   },
   dppk: {
+    slug: 'dppk',
     title: 'Data DPPK — Dokumen Perencanaan Program & Kegiatan',
     subtitle: 'Pilih Satker & Sub Satker, kelola Program, Kegiatan, Indikator, Sasaran, dan Multi-Tanggal Pelaksanaan'
   },
   rab: {
+    slug: 'rab',
     title: 'RAB & Rincian Bulanan — Rencana Anggaran Belanja',
-    subtitle: 'Rincian item belanja per Kegiatan dengan 3 tampilan (Tabel Spreadsheet, Rincian Per Tanggal, & Detail Per Waktu)'
+    subtitle: 'Rincian item belanja per Kegiatan dengan 2 tampilan tabel (Tabel RAB Spreadsheet & Tabel Rincian Per Tanggal)'
   },
   kalender: {
+    slug: 'kalender',
     title: 'Kalender Kerja — Jadwal Pelaksanaan Program & Kegiatan',
     subtitle: 'Visualisasi kalender bulanan & tahunan lengkap dengan penanggalan Hijriyah dan rincian jadwal kegiatan'
   },
   master: {
+    slug: 'master',
     title: 'Master Data Satuan Kerja & Katalog Belanja',
     subtitle: 'Kelola daftar referensi Satuan Kerja, Sub Satuan Kerja, dan 3.412+ standar harga Katalog'
   },
   users: {
+    slug: 'users',
     title: 'Manajemen Users — Akun Admin & Reader',
     subtitle: 'Kelola daftar pengguna aplikasi (Nama Lengkap, Username, Password, serta Kategori Admin & Reader)'
   },
   sync: {
+    slug: 'pengaturan',
     title: 'Pengaturan & Koneksi Database Google Sheets',
-    subtitle: 'Sinkronisasi dua arah (Tarik & Simpan) antara website dan Google Spreadsheet'
+    subtitle: ' Pengaturan batas waktu input perencanaan dan sinkronisasi dua arah Google Spreadsheet'
   }
 };
+
+const SLUG_TO_TAB = {
+  dashboard: 'dashboard',
+  dppk: 'dppk',
+  rab: 'rab',
+  kalender: 'kalender',
+  master: 'master',
+  users: 'users',
+  pengaturan: 'sync',
+  sync: 'sync'
+};
+
+function getBasePathPrefix() {
+  const path = window.location.pathname || '/';
+  if (path === '/dppk-rab' || path.startsWith('/dppk-rab/')) {
+    return '/dppk-rab';
+  }
+  return '';
+}
+
+function buildUrlForRoute(tabName, options = {}) {
+  const meta = TAB_META[tabName] || TAB_META.dashboard;
+  const base = getBasePathPrefix();
+  const params = new URLSearchParams();
+  if (tabName === 'dppk' && options && options.detailKegiatanId) {
+    params.set('kegiatan', options.detailKegiatanId);
+  }
+  const qs = params.toString();
+  return `${base}/${meta.slug}${qs ? `?${qs}` : ''}`;
+}
+
+function parseRouteFromLocation() {
+  // Cek apakah baru dialihkan dari 404.html (GitHub Pages SPA direct URL refresh)
+  let rawPathAndQuery = '';
+  try {
+    const redirected = sessionStorage.getItem('__spa_redirect_path__');
+    if (redirected) {
+      sessionStorage.removeItem('__spa_redirect_path__');
+      rawPathAndQuery = redirected;
+    }
+  } catch (e) {}
+
+  let pathname = window.location.pathname || '/';
+  let search = window.location.search || '';
+  if (rawPathAndQuery) {
+    const qIdx = rawPathAndQuery.indexOf('?');
+    const hIdx = rawPathAndQuery.indexOf('#');
+    if (qIdx >= 0) {
+      pathname = rawPathAndQuery.slice(0, qIdx);
+      search = hIdx >= qIdx ? rawPathAndQuery.slice(qIdx, hIdx) : rawPathAndQuery.slice(qIdx);
+    } else if (hIdx >= 0) {
+      pathname = rawPathAndQuery.slice(0, hIdx);
+      search = '';
+    } else {
+      pathname = rawPathAndQuery;
+      search = '';
+    }
+  }
+
+  const base = getBasePathPrefix();
+  let relPath = pathname;
+  if (base && relPath.startsWith(base)) {
+    relPath = relPath.slice(base.length);
+  }
+  relPath = relPath.replace(/^\/+|\/+$/g, '');
+  if (relPath.toLowerCase() === 'index.html') relPath = '';
+
+  const seg = relPath.split('/')[0]?.toLowerCase() || '';
+  if (seg && SLUG_TO_TAB[seg]) {
+    const tab = SLUG_TO_TAB[seg];
+    const params = new URLSearchParams(search);
+    const options = {};
+    if (tab === 'dppk' && params.get('kegiatan')) {
+      options.detailKegiatanId = params.get('kegiatan');
+    }
+    return { tab, options, fromUrl: true };
+  }
+
+  return {
+    tab: store.getUiState('currentTab', 'dashboard'),
+    options: store.getUiState('currentTabOptions', {}),
+    fromUrl: false
+  };
+}
 
 let currentTab = store.getUiState('currentTab', 'dashboard');
 let currentTabOptions = store.getUiState('currentTabOptions', {});
@@ -56,15 +153,32 @@ function closeMobileSidebar() {
   document.getElementById('sidebar-backdrop')?.classList.remove('show');
 }
 
-export function navigateToTab(tabName, options = {}) {
+export function navigateToTab(tabName, options = {}, historyMode = 'push') {
   if (!TAB_META[tabName]) tabName = 'dashboard';
   if ((tabName === 'users' || tabName === 'sync') && store.isLoggedIn() && !store.isAdmin()) {
     tabName = 'dashboard';
+    options = {};
   }
   currentTab = tabName;
-  currentTabOptions = options;
+  currentTabOptions = options || {};
   store.saveUiState('currentTab', currentTab);
   store.saveUiState('currentTabOptions', currentTabOptions);
+
+  // Perbarui URL di address bar browser (misal: /dppk-rab/dashboard, /dppk-rab/dppk, /dppk-rab/rab)
+  try {
+    const targetUrl = buildUrlForRoute(currentTab, currentTabOptions);
+    const currentFullUrl = `${window.location.pathname}${window.location.search}`;
+    const stateObj = { tab: currentTab, options: currentTabOptions };
+    if (historyMode === 'replace') {
+      window.history.replaceState(stateObj, '', targetUrl);
+    } else if (historyMode === 'push') {
+      if (currentFullUrl !== targetUrl) {
+        window.history.pushState(stateObj, '', targetUrl);
+      } else {
+        window.history.replaceState(stateObj, '', targetUrl);
+      }
+    }
+  } catch (e) {}
 
   // Update active button di sidebar & mobile bottom bar
   document.querySelectorAll('.nav-item[data-tab], .mobile-nav-item[data-tab]').forEach(btn => {
@@ -113,10 +227,10 @@ function renderActiveTab() {
         renderDashboardView(container, navigateToTab);
         break;
       case 'dppk':
-        renderDppkView(container, navigateToTab);
+        renderDppkView(container, navigateToTab, currentTabOptions);
         break;
       case 'rab':
-        renderRabView(container, currentTabOptions);
+        renderRabView(container, currentTabOptions, navigateToTab);
         break;
       case 'kalender':
         renderKalenderView(container, navigateToTab);
@@ -195,11 +309,23 @@ function initApp() {
     btn.addEventListener('click', () => {
       const target = btn.getAttribute('data-tab');
       if (target === 'rab') {
-        navigateToTab('rab', { mode: 'spreadsheet', filterKegiatanId: '' });
+        navigateToTab('rab', { mode: 'spreadsheet' });
+      } else if (target === 'dppk') {
+        navigateToTab('dppk', {});
       } else {
-        navigateToTab(target);
+        navigateToTab(target, {});
       }
     });
+  });
+
+  // Tangani tombol Back / Forward bawaan browser (popstate)
+  window.addEventListener('popstate', (event) => {
+    if (event.state && event.state.tab) {
+      navigateToTab(event.state.tab, event.state.options || {}, 'none');
+    } else {
+      const parsed = parseRouteFromLocation();
+      navigateToTab(parsed.tab, parsed.options, 'none');
+    }
   });
 
   // Desktop sidebar collapse toggle (<)
@@ -305,8 +431,9 @@ function initApp() {
     }
   });
 
-  // Render halaman sesuai posisi tab terakhir yang tersimpan (atau dashboard jika baru pertama kali)
-  navigateToTab(currentTab, currentTabOptions);
+  // Baca rute awal dari URL (misal /dppk-rab/dppk atau /dppk-rab/rab) atau state terakhir
+  const initialRoute = parseRouteFromLocation();
+  navigateToTab(initialRoute.tab, initialRoute.options, 'replace');
 
   // Sinkronisasi awal saat pertama kali dibuka jika URL Apps Script sudah terpasang:
   // Jika ada perubahan lokal yang belum tersimpan (unsynced), kirim (push) ke Google Sheets terlebih dahulu agar tidak tertimpa data lama.

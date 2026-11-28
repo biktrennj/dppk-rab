@@ -11,12 +11,13 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202720';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202720';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202720';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202720';
-import { showToast } from '../components/toast.js?v=202720';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202720';
+import { store } from '../state/store.js?v=202721';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202721';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202721';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202721';
+import { showToast } from '../components/toast.js?v=202721';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202721';
+import { renderDppkKegiatanDetailSection } from './rabView.js?v=202721';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -137,8 +138,33 @@ function computeFilteredDppkData() {
   };
 }
 
-export function renderDppkView(container, navigateToTab) {
+export function renderDppkView(container, navigateToTab, options = {}) {
   store.saveUiState('dppkFilterState', filterState);
+
+  // Jika sedang membuka sub-halaman Detail Per Waktu Pelaksanaan (Per Kegiatan) di dalam menu DPPK:
+  if (options && options.detailKegiatanId) {
+    renderDppkKegiatanDetailSection(container, options.detailKegiatanId, {
+      onBackToDppk: () => {
+        if (typeof navigateToTab === 'function') {
+          navigateToTab('dppk', {});
+        } else {
+          renderDppkView(container, navigateToTab, {});
+        }
+      },
+      onSelectKegiatan: (newKegId) => {
+        if (typeof navigateToTab === 'function') {
+          navigateToTab('dppk', { detailKegiatanId: newKegId });
+        } else {
+          renderDppkView(container, navigateToTab, { detailKegiatanId: newKegId });
+        }
+      },
+      onRefreshView: () => {
+        renderDppkView(container, navigateToTab, options);
+      }
+    });
+    return;
+  }
+
   const satkerList = store.getSatkerList(filterState.kepengurusan);
   const subSatkerOptions = store.getSubSatkerList(filterState.satker, filterState.kepengurusan);
 
@@ -519,7 +545,7 @@ export function renderDppkView(container, navigateToTab) {
   container.querySelectorAll('[data-open-rab]').forEach(btn => {
     btn.addEventListener('click', () => {
       const kegId = btn.getAttribute('data-open-rab');
-      navigateToTab('rab', { filterKegiatanId: kegId });
+      navigateToTab('dppk', { detailKegiatanId: kegId });
     });
   });
 }

@@ -1,20 +1,19 @@
 /**
  * Fitur 3: Modul RAB (Rencana Anggaran Belanja)
- * Memiliki 3 Tampilan (3 Mode Tab) sesuai permintaan:
- * 1. TAMPILAN 1 (DEFAULT): Tabel RAB Spreadsheet (Tanggal Pelaksanaan jadi satu kolom:
- *    "15 April 2027, 15 Agustus 2027, 15 Oktober 2027" | Frekuensi = N Kali | Volume = Qty * Frek).
+ * Memiliki 2 Tampilan Tabel Utama di menu RAB:
+ * 1. TAMPILAN 1 (DEFAULT): Tabel RAB Spreadsheet (Tanggal Pelaksanaan dikelompokkan berdasarkan kuantitas dalam satu kolom).
  * 2. TAMPILAN 2: Tabel RAB Rincian Per Tanggal (Setiap tanggal pelaksanaan dirinci menjadi baris tersendiri).
- * 3. TAMPILAN 3: Detail Per Waktu Pelaksanaan (Per Kegiatan: Tabel Rekap Setahun + Kartu Biru per Tanggal Pelaksanaan).
  *
- * Serta dilengkapi Popup Katalog Barang & Jasa (3.412+ item dari Sheet KATALOG) dengan Search, Checkbox, & Pagination!
+ * Sedangkan tampilan "Detail Per Waktu Pelaksanaan (Per Kegiatan)" berada di bawah menu Data DPPK (`renderDppkKegiatanDetailSection`)
+ * sehingga klik "N Item RAB" di DPPK tetap berada di menu Data DPPK dan tombol Back kembali ke Tabel Utama DPPK.
  */
 
-import { store } from '../state/store.js?v=202720';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202720';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202720';
-import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202720';
-import { showToast } from '../components/toast.js?v=202720';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202720';
+import { store } from '../state/store.js?v=202721';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202721';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202721';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202721';
+import { showToast } from '../components/toast.js?v=202721';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202721';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -32,7 +31,7 @@ const BULAN_OPTIONS = [
 ];
 
 let rabViewState = store.getUiState('rabViewState', {
-  mode: 'default', // 'default' (1. Tabel RAB Spreadsheet) | 'per_tanggal' (2. Rincian Per Tanggal) | 'detail_waktu' (3. Detail Per Waktu / Kegiatan)
+  mode: 'default', // 'default' (1. Tabel RAB Spreadsheet) | 'per_tanggal' (2. Rincian Per Tanggal)
   selectedKegiatanId: '',
   filterSatker: '',
   filterSubSatker: '',
@@ -42,6 +41,9 @@ let rabViewState = store.getUiState('rabViewState', {
   filterKegiatanId: '',
   search: ''
 });
+if (rabViewState.mode === 'detail_waktu') {
+  rabViewState.mode = 'default';
+}
 
 /**
  * Mengecek apakah sebuah item RAB atau kegiatan pada baris RAB cocok dengan 6 filter utama
@@ -184,12 +186,14 @@ function computeRabShapeMetrics(filteredRows) {
   };
 }
 
-export function renderRabView(container, options = {}) {
-  if (options.filterKegiatanId) {
-    rabViewState.mode = 'detail_waktu';
-    rabViewState.selectedKegiatanId = options.filterKegiatanId;
-  } else if (options.mode) {
-    rabViewState.mode = options.mode === 'spreadsheet' ? 'default' : options.mode;
+export function renderRabView(container, options = {}, navigateToTab = null) {
+  if (options.mode === 'per_tanggal') {
+    rabViewState.mode = 'per_tanggal';
+  } else if (options.mode === 'spreadsheet' || options.mode === 'default') {
+    rabViewState.mode = 'default';
+  }
+  if (rabViewState.mode !== 'default' && rabViewState.mode !== 'per_tanggal') {
+    rabViewState.mode = 'default';
   }
   store.saveUiState('rabViewState', rabViewState);
 
@@ -214,7 +218,7 @@ export function renderRabView(container, options = {}) {
 
   container.innerHTML = `
     ${deadlineBannerHtml}
-    <!-- SWITCHER 3 TAMPILAN RAB -->
+    <!-- SWITCHER 2 TAMPILAN RAB -->
     <div class="surface-card" style="margin-bottom:16px;">
       <div style="padding:13px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; background:var(--slate-50);">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -235,14 +239,6 @@ export function renderRabView(container, options = {}) {
           >
             2. Tabel Rincian Per Tanggal (${rabPerDateRows.length} Baris)
           </button>
-
-          <button
-            type="button"
-            class="btn btn-sm ${rabViewState.mode === 'detail_waktu' ? 'btn-primary' : 'btn-secondary'}"
-            data-switch-rab-mode="detail_waktu"
-          >
-            3. Detail Per Waktu (Per Kegiatan)
-          </button>
         </div>
 
         <div style="display:flex; align-items:center; gap:8px;">
@@ -261,14 +257,11 @@ export function renderRabView(container, options = {}) {
     <div id="rab-active-mode-mount"></div>
   `;
 
-  // Bind switcher 3 tampilan
+  // Bind switcher 2 tampilan
   container.querySelectorAll('[data-switch-rab-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
       rabViewState.mode = btn.getAttribute('data-switch-rab-mode');
-      if (rabViewState.mode === 'detail_waktu' && !rabViewState.selectedKegiatanId) {
-        rabViewState.selectedKegiatanId = rabViewState.filterKegiatanId || store.state.kegiatans[0]?.id || '';
-      }
-      renderRabView(container);
+      renderRabView(container, {}, navigateToTab);
     });
   });
 
@@ -278,10 +271,8 @@ export function renderRabView(container, options = {}) {
       showToast(store.getInputDeadlineStatus().label, 'error');
       return;
     }
-    const defaultKeg = rabViewState.mode === 'detail_waktu'
-      ? rabViewState.selectedKegiatanId
-      : rabViewState.filterKegiatanId;
-    openRabModal(null, defaultKeg, () => renderRabView(container));
+    const defaultKeg = rabViewState.filterKegiatanId;
+    openRabModal(null, defaultKeg, () => renderRabView(container, {}, navigateToTab));
   });
 
   // Tombol Unduh CSV sesuai tampilan yang sedang dibuka
@@ -305,12 +296,10 @@ export function renderRabView(container, options = {}) {
   });
 
   const mountEl = container.querySelector('#rab-active-mode-mount');
-  if (rabViewState.mode === 'default') {
-    renderView1DefaultSpreadsheet(mountEl, container, rabSummaryRows);
-  } else if (rabViewState.mode === 'per_tanggal') {
-    renderView2RincianPerTanggal(mountEl, container, rabPerDateRows);
+  if (rabViewState.mode === 'per_tanggal') {
+    renderView2RincianPerTanggal(mountEl, container, rabPerDateRows, navigateToTab);
   } else {
-    renderView3DetailPerWaktu(mountEl, container);
+    renderView1DefaultSpreadsheet(mountEl, container, rabSummaryRows, navigateToTab);
   }
 }
 
@@ -320,7 +309,7 @@ export function renderRabView(container, options = {}) {
  * Tanggal pelaksanaan jadi satu kolom ("15 April 2027, 15 Agustus 2027, 15 Oktober 2027")
  * ============================================================================
  */
-function renderView1DefaultSpreadsheet(mountEl, rootContainer, rabSummaryRows) {
+function renderView1DefaultSpreadsheet(mountEl, rootContainer, rabSummaryRows, navigateToTab = null) {
   const satkerList = store.getSatkerList(rabViewState.filterKepengurusan);
   const subSatkerOptions = store.getSubSatkerList(rabViewState.filterSatker, rabViewState.filterKepengurusan);
   const kegiatans = store.state.kegiatans.filter(k => {
@@ -445,7 +434,7 @@ function renderView1DefaultSpreadsheet(mountEl, rootContainer, rabSummaryRows) {
     </div>
   `;
 
-  bindCommonFilterEvents(mountEl, rootContainer);
+  bindCommonFilterEvents(mountEl, rootContainer, navigateToTab);
 }
 
 /**
@@ -454,7 +443,7 @@ function renderView1DefaultSpreadsheet(mountEl, rootContainer, rabSummaryRows) {
  * Setiap tanggal pelaksanaan dipecah menjadi baris tersendiri
  * ============================================================================
  */
-function renderView2RincianPerTanggal(mountEl, rootContainer, rabPerDateRows) {
+function renderView2RincianPerTanggal(mountEl, rootContainer, rabPerDateRows, navigateToTab = null) {
   const satkerList = store.getSatkerList(rabViewState.filterKepengurusan);
   const subSatkerOptions = store.getSubSatkerList(rabViewState.filterSatker, rabViewState.filterKepengurusan);
   const kegiatans = store.state.kegiatans.filter(k => {
@@ -564,7 +553,7 @@ function renderView2RincianPerTanggal(mountEl, rootContainer, rabPerDateRows) {
     </div>
   `;
 
-  bindCommonFilterEvents(mountEl, rootContainer);
+  bindCommonFilterEvents(mountEl, rootContainer, navigateToTab);
 }
 
 function renderTopFilterAndShapesHtml(satkerList, subSatkerOptions, shapeMetrics) {
@@ -697,11 +686,11 @@ function renderTopFilterAndShapesHtml(satkerList, subSatkerOptions, shapeMetrics
   `;
 }
 
-function bindCommonFilterEvents(mountEl, rootContainer) {
+function bindCommonFilterEvents(mountEl, rootContainer, navigateToTab = null) {
   mountEl.querySelector('#rab-main-search')?.addEventListener('input', (e) => {
     rabViewState.search = e.target.value;
     const pos = e.target.selectionStart;
-    renderRabView(rootContainer);
+    renderRabView(rootContainer, {}, navigateToTab);
     const inputAfter = rootContainer.querySelector('#rab-main-search');
     if (inputAfter) {
       inputAfter.focus();
@@ -713,13 +702,13 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
     rabViewState.filterSatker = e.target.value;
     rabViewState.filterSubSatker = '';
     rabViewState.filterKegiatanId = '';
-    renderRabView(rootContainer);
+    renderRabView(rootContainer, {}, navigateToTab);
   });
 
   mountEl.querySelector('#rab-main-subsatker')?.addEventListener('change', (e) => {
     rabViewState.filterSubSatker = e.target.value;
     rabViewState.filterKegiatanId = '';
-    renderRabView(rootContainer);
+    renderRabView(rootContainer, {}, navigateToTab);
   });
 
   mountEl.querySelector('#rab-main-kepengurusan')?.addEventListener('change', (e) => {
@@ -732,17 +721,17 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
         rabViewState.filterKegiatanId = '';
       }
     }
-    renderRabView(rootContainer);
+    renderRabView(rootContainer, {}, navigateToTab);
   });
 
   mountEl.querySelector('#rab-main-bulan')?.addEventListener('change', (e) => {
     rabViewState.filterBulan = e.target.value;
-    renderRabView(rootContainer);
+    renderRabView(rootContainer, {}, navigateToTab);
   });
 
   mountEl.querySelector('#rab-main-anggaran')?.addEventListener('change', (e) => {
     rabViewState.filterAnggaran = e.target.value;
-    renderRabView(rootContainer);
+    renderRabView(rootContainer, {}, navigateToTab);
   });
 
   mountEl.querySelector('#rab-main-reset')?.addEventListener('click', () => {
@@ -753,19 +742,20 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
     rabViewState.filterBulan = '';
     rabViewState.filterAnggaran = '';
     rabViewState.filterKegiatanId = '';
-    renderRabView(rootContainer);
+    renderRabView(rootContainer, {}, navigateToTab);
   });
 
   mountEl.querySelector('#rab-main-kegiatan')?.addEventListener('change', (e) => {
     rabViewState.filterKegiatanId = e.target.value;
-    renderRabView(rootContainer);
+    renderRabView(rootContainer, {}, navigateToTab);
   });
 
   mountEl.querySelectorAll('[data-jump-detail-waktu]').forEach(btn => {
     btn.addEventListener('click', () => {
-      rabViewState.mode = 'detail_waktu';
-      rabViewState.selectedKegiatanId = btn.getAttribute('data-jump-detail-waktu');
-      renderRabView(rootContainer);
+      const kegId = btn.getAttribute('data-jump-detail-waktu');
+      if (typeof navigateToTab === 'function') {
+        navigateToTab('dppk', { detailKegiatanId: kegId });
+      }
     });
   });
 
@@ -773,7 +763,7 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
     btn.addEventListener('click', () => {
       const rabId = btn.getAttribute('data-edit-rab');
       const item = store.state.rabItems.find(r => r.id === rabId);
-      if (item) openRabModal(item, item.kegiatanId, () => renderRabView(rootContainer));
+      if (item) openRabModal(item, item.kegiatanId, () => renderRabView(rootContainer, {}, navigateToTab));
     });
   });
 
@@ -800,7 +790,7 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
           onConfirm: () => {
             store.deleteRabItem(rabId);
             showToast('Item RAB berhasil dihapus!', 'info');
-            renderRabView(rootContainer);
+            renderRabView(rootContainer, {}, navigateToTab);
           }
         });
       } else {
@@ -815,7 +805,7 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
               store.updateRabItemDateAllocation(rabId, dIso, { enabled: false });
             }
             showToast(`Kelompok jadwal (${groupTanggalLabel}) berhasil dihapus!`, 'info');
-            renderRabView(rootContainer);
+            renderRabView(rootContainer, {}, navigateToTab);
           }
         });
       }
@@ -838,7 +828,7 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
         onConfirm: () => {
           store.deleteRabItem(rabId);
           showToast('Item RAB berhasil dihapus!', 'info');
-          renderRabView(rootContainer);
+          renderRabView(rootContainer, {}, navigateToTab);
         }
       });
     });
@@ -861,13 +851,13 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
           onConfirm: () => {
             store.deleteRabItem(rabId);
             showToast('Item RAB berhasil dihapus!', 'info');
-            renderRabView(rootContainer);
+            renderRabView(rootContainer, {}, navigateToTab);
           }
         });
       } else {
         store.updateRabItemDateAllocation(rabId, dateIso, { enabled: false });
         showToast(`Baris tanggal ${formatDateIndo(dateIso, false)} dihapus!`, 'info');
-        renderRabView(rootContainer);
+        renderRabView(rootContainer, {}, navigateToTab);
       }
     });
   });
@@ -875,11 +865,11 @@ function bindCommonFilterEvents(mountEl, rootContainer) {
 
 /**
  * ============================================================================
- * TAMPILAN 3: DETAIL PER WAKTU PELAKSANAAN (PER KEGIATAN)
- * Menampilkan Tabel Info Kegiatan, Rekap Setahun, & Kartu Biru Per Waktu
+ * SUB-HALAMAN DETAIL RINCIAN BELANJA PER WAKTU PELAKSANAAN (MILIK MENU DPPK)
+ * Menampilkan Tombol Kembali ke Tabel DPPK, Tabel Info Kegiatan, Rekap Setahun, & Kartu Biru Per Waktu
  * ============================================================================
  */
-function renderView3DetailPerWaktu(mountEl, rootContainer) {
+export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { onBackToDppk, onSelectKegiatan, onRefreshView }) {
   const kegiatans = store.state.kegiatans;
   if (kegiatans.length === 0) {
     mountEl.innerHTML = `
@@ -892,18 +882,46 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
     return;
   }
 
-  const keg = kegiatans.find(k => k.id === rabViewState.selectedKegiatanId) || kegiatans[0];
-  rabViewState.selectedKegiatanId = keg.id;
+  const keg = kegiatans.find(k => k.id === selectedKegiatanId) || kegiatans[0];
   const prog = store.state.programs.find(p => p.id === keg.programId);
   const items = store.getRabItemsByKegiatan(keg.id);
   const totalSetahunKegiatan = items.reduce((sum, item) => sum + item.totalSetahun, 0);
   const sortedDates = [...(keg.tanggalList || [])].sort();
 
+  const dlStatus = store.getInputDeadlineStatus();
+  const deadlineBannerHtml = dlStatus.isActive ? `
+    <div class="deadline-banner-alert ${dlStatus.isLocked ? 'is-locked' : 'is-open'}">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          ${dlStatus.isLocked
+            ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
+            : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
+          }
+        </svg>
+        <div>
+          <div style="font-weight:800;">${escapeHtml(dlStatus.label)}</div>
+          ${dlStatus.config?.note ? `<div style="font-size:11.5px; opacity:0.9; margin-top:1px;">${escapeHtml(dlStatus.config.note)}</div>` : ''}
+        </div>
+      </div>
+    </div>
+  ` : '';
+
   mountEl.innerHTML = `
+    ${deadlineBannerHtml}
+    <div style="margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-back-to-dppk-table" style="font-weight:700;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        <span>Kembali ke Tabel Data DPPK</span>
+      </button>
+      <div class="text-xs text-muted">
+        Data DPPK &rsaquo; Detail Rincian RAB &amp; Waktu Pelaksanaan Kegiatan
+      </div>
+    </div>
+
     <div class="surface-card">
       <div class="card-header" style="background:var(--slate-50);">
         <div>
-          <div class="text-xs text-muted">3. Detail Per Waktu Pelaksanaan &rsaquo; <strong>Rekap Setahun &amp; Rincian Per Tanggal</strong></div>
+          <div class="text-xs text-muted">Data DPPK &rsaquo; <strong>Detail Rincian Belanja &amp; Waktu Pelaksanaan</strong></div>
           <h3 class="card-title" style="margin-top:2px;">${escapeHtml(keg.nama)}</h3>
         </div>
 
@@ -1118,20 +1136,31 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
     </div>
   `;
 
+  const triggerRefresh = () => {
+    if (typeof onRefreshView === 'function') onRefreshView();
+  };
+
+  mountEl.querySelector('#btn-back-to-dppk-table')?.addEventListener('click', () => {
+    if (typeof onBackToDppk === 'function') onBackToDppk();
+  });
+
   mountEl.querySelector('#rab-detail-kegiatan-switcher')?.addEventListener('change', (e) => {
-    rabViewState.selectedKegiatanId = e.target.value;
-    renderRabView(rootContainer);
+    if (typeof onSelectKegiatan === 'function') onSelectKegiatan(e.target.value);
   });
 
   mountEl.querySelector('#btn-detail-add-rab')?.addEventListener('click', () => {
-    openRabModal(null, keg.id, () => renderRabView(rootContainer));
+    if (store.isDppkRabLocked()) {
+      showToast(store.getInputDeadlineStatus().label, 'error');
+      return;
+    }
+    openRabModal(null, keg.id, triggerRefresh);
   });
 
   mountEl.querySelectorAll('[data-edit-rab]').forEach(btn => {
     btn.addEventListener('click', () => {
       const rabId = btn.getAttribute('data-edit-rab');
       const item = store.state.rabItems.find(r => r.id === rabId);
-      if (item) openRabModal(item, item.kegiatanId, () => renderRabView(rootContainer));
+      if (item) openRabModal(item, item.kegiatanId, triggerRefresh);
     });
   });
 
@@ -1158,7 +1187,7 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
           onConfirm: () => {
             store.deleteRabItem(rabId);
             showToast('Item RAB berhasil dihapus!', 'info');
-            renderRabView(rootContainer);
+            triggerRefresh();
           }
         });
       } else {
@@ -1173,7 +1202,7 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
               store.updateRabItemDateAllocation(rabId, dIso, { enabled: false });
             }
             showToast(`Kelompok jadwal (${groupTanggalLabel}) berhasil dihapus!`, 'info');
-            renderRabView(rootContainer);
+            triggerRefresh();
           }
         });
       }
@@ -1195,7 +1224,7 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
         onConfirm: () => {
           store.deleteRabItem(rabId);
           showToast('Item belanja dihapus!', 'info');
-          renderRabView(rootContainer);
+          triggerRefresh();
         }
       });
     });
@@ -1218,17 +1247,19 @@ function renderView3DetailPerWaktu(mountEl, rootContainer) {
           onConfirm: () => {
             store.deleteRabItem(rabId);
             showToast('Item belanja dihapus!', 'info');
-            renderRabView(rootContainer);
+            triggerRefresh();
           }
         });
       } else {
         store.updateRabItemDateAllocation(rabId, dateIso, { enabled: false });
         showToast(`Item dihapus dari tanggal ${formatDateIndo(dateIso, false)}`, 'info');
-        renderRabView(rootContainer);
+        triggerRefresh();
       }
     });
   });
 }
+
+export { openRabModal };
 
 /**
  * ============================================================================

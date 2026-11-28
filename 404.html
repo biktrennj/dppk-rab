@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Perencanaan Biktren 2027</title>
+  <script>
+    // GitHub Pages SPA Clean URL Redirector:
+    // Mengalihkan /dppk-rab/dppk atau /dppk-rab/rab ke index.html sambil menyimpan path asli di sessionStorage
+    // agar History API langsung memulihkan URL bersih tanpa reload ulang.
+    (function () {
+      var l = window.location;
+      try {
+        sessionStorage.setItem('__spa_redirect_path__', l.pathname + l.search + l.hash);
+      } catch (e) {}
+      var isGhPagesRepo = l.pathname.indexOf('/dppk-rab/') === 0 || l.pathname === '/dppk-rab';
+      var base = isGhPagesRepo ? '/dppk-rab/' : '/';
+      l.replace(l.protocol + '//' + l.host + base);
+    })();
+  </script>
+</head>
+<body></body>
+</html>

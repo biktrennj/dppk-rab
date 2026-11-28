@@ -9,8 +9,8 @@
  * - Tabel Rekapitulasi Anggaran Kegiatan & Jadwal Pelaksanaan
  */
 
-import { store } from '../state/store.js?v=202720';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202720';
+import { store } from '../state/store.js?v=202721';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202721';
 
 function renderPctWithProgressBar(pct, barColor = 'var(--primary-600)') {
   const safePct = Math.max(0, Math.min(100, Number(pct) || 0));
@@ -434,7 +434,7 @@ export function renderDashboardView(container, navigateToTab) {
   container.querySelectorAll('[data-jump-rab]').forEach(btn => {
     btn.addEventListener('click', () => {
       const kegId = btn.getAttribute('data-jump-rab');
-      navigateToTab('rab', { filterKegiatanId: kegId });
+      navigateToTab('dppk', { detailKegiatanId: kegId });
     });
   });
 }

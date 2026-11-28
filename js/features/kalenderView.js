@@ -13,7 +13,7 @@
  *   - Kolom: TANGGAL | PROGRAM & KEGIATAN | ANGGARAN | PIC & UNIT | WILAYAH KERJA | AKSI (Detail)
  */
 
-import { store } from '../state/store.js?v=202720';
+import { store } from '../state/store.js?v=202721';
 import {
   BULAN_INDO,
   BULAN_PENDEK,
@@ -22,8 +22,8 @@ import {
   formatDateIndo,
   getHijriDateParts,
   escapeHtml
-} from '../utils/formatters.js?v=202720';
-import { openModal } from '../components/modal.js?v=202720';
+} from '../utils/formatters.js?v=202721';
+import { openModal } from '../components/modal.js?v=202721';
 
 let kalenderState = store.getUiState('kalenderState', {
   userChangedPeriod: false,
@@ -706,7 +706,7 @@ function openKalenderKegiatanDetailModal(kegId, dateIso, navigateToTab) {
     `,
     onConfirm: () => {
       if (navigateToTab) {
-        navigateToTab('rab', { filterKegiatanId: keg.id });
+        navigateToTab('dppk', { detailKegiatanId: keg.id });
       }
       return true;
     }
