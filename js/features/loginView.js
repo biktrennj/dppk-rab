@@ -31,7 +31,7 @@ export function renderLoginPage(onLoginSuccess) {
           </div>
           <h1 class="login-brand-title">Sistem Informasi DPPK, RAB &amp; Kalender Kerja</h1>
           <p class="login-brand-desc">
-            Platform perencanaan program, kegiatan, jadwal multi-tanggal, dan anggaran belanja terintegrasi Google Sheets.
+            Platform perencanaan program, kegiatan, jadwal multi-tanggal, dan anggaran belanja Biro Kepesantrenan.
           </p>
         </div>
 
@@ -43,8 +43,8 @@ export function renderLoginPage(onLoginSuccess) {
           <div class="login-quote-author">
             <span class="login-quote-bar"></span>
             <div>
-              <div style="font-weight:800; font-size:11px; letter-spacing:0.05em;">KEPALA PONDOK</div>
-              <div style="font-size:11px; opacity:0.8;">Pesantren Nurul Jadid</div>
+              <div style="font-weight:800; font-size:11px; letter-spacing:0.05em;">Kepala</div>
+              <div style="font-size:11px; opacity:0.8;">Dr. KH. ABDUL HAMID WAHID, M.Ag.</div>
             </div>
           </div>
         </div>
@@ -54,7 +54,7 @@ export function renderLoginPage(onLoginSuccess) {
       <div class="login-form-pane">
         <div class="login-form-header">
           <h2>Selamat Datang</h2>
-          <p>Silakan masuk menggunakan akun <strong>Admin</strong> atau <strong>Reader</strong> Anda</p>
+          <p>Silakan masuk menggunakan akun  Anda</p>
         </div>
 
         <form id="login-auth-form" class="login-form" autocomplete="on">
@@ -110,10 +110,10 @@ export function renderLoginPage(onLoginSuccess) {
 
         <div class="login-demo-hint" style="text-align:center;">
           <div class="text-xs text-muted" style="font-weight:600; margin-bottom:2px;">
-            Developed by
+            Nurul Jadid © 2026-2027 - Developed by
           </div>
           <div style="font-size:13.5px; font-weight:800; color:var(--primary-700); letter-spacing:0.01em;">
-            @biktren.nj
+            @BIRO KEPESANTRENAN
           </div>
         </div>
       </div>
