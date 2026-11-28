@@ -6,11 +6,11 @@
  * - Dilengkapi 3 Kartu Shape KPI (Total Users, Kategori Admin, Kategori Reader) & Filter
  */
 
-import { store } from '../state/store.js?v=202718';
-import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202718';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202718';
-import { showToast } from '../components/toast.js?v=202718';
-import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202718';
+import { store } from '../state/store.js?v=202719';
+import { formatNumber, escapeHtml } from '../utils/formatters.js?v=202719';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202719';
+import { showToast } from '../components/toast.js?v=202719';
+import { pushToGoogleSheets } from '../services/googleSheetsService.js?v=202719';
 
 function autoSyncUsersToCloud() {
   // Auto-sync sudah otomatis ditangani oleh store.subscribe -> scheduleAutoPushToGoogleSheets()
@@ -18,8 +18,7 @@ function autoSyncUsersToCloud() {
 
 let usersFilterState = {
   search: '',
-  role: '', // '' | 'admin' | 'reader'
-  revealedPasswords: {} // { [userId]: boolean }
+  role: '' // '' | 'admin' | 'reader'
 };
 
 export function renderUsersView(container) {
@@ -145,7 +144,6 @@ export function renderUsersView(container) {
               </tr>
             ` : filteredUsers.map((u, idx) => {
               const isCurrent = store.currentUser && store.currentUser.id === u.id;
-              const isRevealed = Boolean(usersFilterState.revealedPasswords[u.id]);
               return `
                 <tr>
                   <td class="text-center font-mono">${idx + 1}</td>
@@ -159,21 +157,9 @@ export function renderUsersView(container) {
                     ${escapeHtml(u.username)}
                   </td>
                   <td>
-                    ${isAdmin ? `
-                      <div style="display:flex; align-items:center; gap:8px;">
-                        <span class="font-mono text-xs" style="background:var(--slate-100); padding:3px 8px; border-radius:6px;">
-                          ${isRevealed ? escapeHtml(u.password) : '&bull;&bull;&bull;&bull;&bull;&bull;'}
-                        </span>
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-xs"
-                          data-toggle-reveal-pass="${u.id}"
-                          title="${isRevealed ? 'Sembunyikan' : 'Lihat Password'}"
-                        >
-                          ${isRevealed ? 'Tutup' : 'Lihat'}
-                        </button>
-                      </div>
-                    ` : `<span class="text-muted font-mono">&bull;&bull;&bull;&bull;&bull;&bull;</span>`}
+                    <span class="font-mono text-xs" style="background:var(--slate-100); color:var(--slate-500); padding:4px 10px; border-radius:6px; letter-spacing:0.12em; user-select:none;" title="Password disembunyikan demi keamanan">
+                      &bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;
+                    </span>
                   </td>
                   <td class="text-center">
                     <span class="badge ${u.role === 'admin' ? 'badge-indigo' : 'badge-amber'}" style="text-transform:uppercase; font-weight:800;">
@@ -222,14 +208,6 @@ export function renderUsersView(container) {
 
   container.querySelector('#btn-add-user')?.addEventListener('click', () => {
     openUserModal(null, () => renderUsersView(container));
-  });
-
-  container.querySelectorAll('[data-toggle-reveal-pass]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const uid = btn.getAttribute('data-toggle-reveal-pass');
-      usersFilterState.revealedPasswords[uid] = !usersFilterState.revealedPasswords[uid];
-      renderUsersView(container);
-    });
   });
 
   container.querySelectorAll('[data-edit-user]').forEach(btn => {
@@ -298,14 +276,16 @@ function openUserModal(existingUser = null, onSaved) {
         </div>
 
         <div class="form-group col-12">
-          <label class="form-label">3. Password *</label>
+          <label class="form-label">3. ${existingUser ? 'Password Baru (Kosongkan jika tidak ingin mengubah password)' : 'Password *'}</label>
           <input
-            type="text"
+            type="password"
             id="modal-usr-password"
             class="form-control font-mono"
-            value="${escapeHtml(existingUser ? existingUser.password : '')}"
-            placeholder="Masukkan password akun..."
+            value=""
+            autocomplete="new-password"
+            placeholder="${existingUser ? 'Biarkan kosong agar password lama tetap tersimpan...' : 'Masukkan password akun...'}"
           />
+          ${existingUser ? `<span class="form-hint">Demi keamanan privasi, password yang sedang aktif tidak ditampilkan. Isi hanya jika ingin mengganti password.</span>` : ''}
         </div>
 
         <div class="form-group col-12">
@@ -331,8 +311,8 @@ function openUserModal(existingUser = null, onSaved) {
         showToast('Username wajib diisi!', 'error');
         return false;
       }
-      if (!password) {
-        showToast('Password wajib diisi!', 'error');
+      if (!existingUser && !password) {
+        showToast('Password wajib diisi untuk user baru!', 'error');
         return false;
       }
 

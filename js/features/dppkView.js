@@ -11,12 +11,12 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202718';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202718';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202718';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202718';
-import { showToast } from '../components/toast.js?v=202718';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202718';
+import { store } from '../state/store.js?v=202719';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202719';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202719';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202719';
+import { showToast } from '../components/toast.js?v=202719';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202719';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -160,8 +160,31 @@ export function renderDppkView(container, navigateToTab) {
     filterState.bulan ||
     filterState.anggaran
   );
+  const dlStatus = store.getInputDeadlineStatus();
+  const deadlineBannerHtml = dlStatus.isActive ? `
+    <div class="deadline-banner-alert ${dlStatus.isLocked ? 'is-locked' : 'is-open'}">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          ${dlStatus.isLocked
+            ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
+            : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
+          }
+        </svg>
+        <div>
+          <div style="font-weight:800;">${escapeHtml(dlStatus.label)}</div>
+          ${dlStatus.config?.note ? `<div style="font-size:11.5px; opacity:0.9; margin-top:1px;">${escapeHtml(dlStatus.config.note)}</div>` : ''}
+        </div>
+      </div>
+      ${store.isPrimarySuperAdmin() ? `
+        <button type="button" class="btn btn-secondary btn-xs" id="btn-dppk-manage-deadline">
+          Atur Batas Waktu &rarr;
+        </button>
+      ` : ''}
+    </div>
+  ` : '';
 
   container.innerHTML = `
+    ${deadlineBannerHtml}
     <!-- TOP FILTER CARD (6 FILTER SESUAI DESAIN GAMBAR) -->
     <div class="top-filter-card">
       <div class="top-filter-grid ${hasActiveFilter ? 'has-reset-btn' : ''}">
@@ -386,12 +409,25 @@ export function renderDppkView(container, navigateToTab) {
     renderDppkView(container, navigateToTab);
   });
 
+  // Tombol Pintasan Atur Batas Waktu (khusus Administrator Biktren)
+  container.querySelector('#btn-dppk-manage-deadline')?.addEventListener('click', () => {
+    if (typeof navigateToTab === 'function') navigateToTab('sync');
+  });
+
   // Tombol Tambah Program & Kegiatan
   container.querySelector('#btn-add-program')?.addEventListener('click', () => {
+    if (store.isDppkRabLocked()) {
+      showToast(store.getInputDeadlineStatus().label, 'error');
+      return;
+    }
     openProgramModal(null, () => renderDppkView(container, navigateToTab));
   });
 
   container.querySelector('#btn-add-kegiatan')?.addEventListener('click', () => {
+    if (store.isDppkRabLocked()) {
+      showToast(store.getInputDeadlineStatus().label, 'error');
+      return;
+    }
     openKegiatanModal(null, null, () => renderDppkView(container, navigateToTab));
   });
 

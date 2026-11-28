@@ -1903,6 +1903,58 @@ body.role-reader [data-uncheck-date-rab] {
   display: none !important;
 }
 
+/* Status Terkunci karena Batas Waktu Input/Edit DPPK & RAB telah lewat atau belum dibuka */
+body.deadline-locked #btn-add-program,
+body.deadline-locked #btn-add-kegiatan,
+body.deadline-locked #btn-top-add-rab,
+body.deadline-locked #btn-detail-add-rab,
+body.deadline-locked [data-add-keg-for-prog],
+body.deadline-locked [data-edit-prog],
+body.deadline-locked [data-del-prog],
+body.deadline-locked [data-edit-keg],
+body.deadline-locked [data-del-keg],
+body.deadline-locked [data-edit-rab],
+body.deadline-locked [data-del-rab],
+body.deadline-locked [data-uncheck-date-rab] {
+  display: none !important;
+}
+
+.deadline-banner-alert {
+  padding: 12px 16px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.deadline-banner-alert.is-locked {
+  background: #fff1f2;
+  border: 1.5px solid #fecdd3;
+  color: #9f1239;
+}
+
+.deadline-banner-alert.is-open {
+  background: #eff6ff;
+  border: 1.5px solid #bfdbfe;
+  color: #1e40af;
+}
+
+body.dark-mode .deadline-banner-alert.is-locked {
+  background: rgba(159, 18, 57, 0.25);
+  border-color: #be123c;
+  color: #fda4af;
+}
+
+body.dark-mode .deadline-banner-alert.is-open {
+  background: rgba(30, 64, 175, 0.25);
+  border-color: #2563eb;
+  color: #93c5fd;
+}
+
 /* ============================================================================
  * MODERN CONFIRMATION DIALOG MODAL (PENGGANTI WINDOW.CONFIRM)
  * ============================================================================ */

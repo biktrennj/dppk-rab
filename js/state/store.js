@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202718';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202718';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202718';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202719';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202719';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202719';
 
 class Store {
   constructor() {
@@ -53,8 +53,35 @@ class Store {
     } catch (e) {}
   }
 
+  loadInputDeadlineFromStorage() {
+    try {
+      const raw = localStorage.getItem(APP_CONFIG.storageKeys.inputDeadline);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            enabled: Boolean(parsed.enabled),
+            startAt: String(parsed.startAt || ''),
+            endAt: String(parsed.endAt || ''),
+            note: String(parsed.note || ''),
+            updatedAt: Number(parsed.updatedAt) || 0,
+            updatedBy: String(parsed.updatedBy || '')
+          };
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  saveInputDeadlineToStorage(configObj) {
+    try {
+      localStorage.setItem(APP_CONFIG.storageKeys.inputDeadline, JSON.stringify(configObj));
+    } catch (e) {}
+  }
+
   loadState() {
     const dedicatedUsers = this.loadUsersFromStorage();
+    const dedicatedDeadline = this.loadInputDeadlineFromStorage();
     try {
       const saved = localStorage.getItem(APP_CONFIG.storageKeys.state);
       if (saved) {
@@ -69,6 +96,9 @@ class Store {
             parsed.master.users = JSON.parse(JSON.stringify(DEFAULT_USERS_LIST));
             parsed.master.usersUpdatedAt = 0;
           }
+          if (dedicatedDeadline && dedicatedDeadline.updatedAt > 0) {
+            parsed.master.inputDeadline = dedicatedDeadline;
+          }
           return parsed;
         }
       }
@@ -79,6 +109,9 @@ class Store {
     if (dedicatedUsers && dedicatedUsers.users.length > 0) {
       seed.master.users = dedicatedUsers.users;
       seed.master.usersUpdatedAt = dedicatedUsers.usersUpdatedAt;
+    }
+    if (dedicatedDeadline && dedicatedDeadline.updatedAt > 0) {
+      seed.master.inputDeadline = dedicatedDeadline;
     }
     return seed;
   }
@@ -131,6 +164,142 @@ class Store {
 
   isAdmin() {
     return Boolean(this.currentUser && this.currentUser.role === 'admin');
+  }
+
+  /**
+   * Mengecek apakah akun yang sedang login adalah Administrator Biktren (Akun Utama Admin)
+   */
+  isPrimarySuperAdmin() {
+    if (!this.currentUser || this.currentUser.role !== 'admin') return false;
+    const uname = String(this.currentUser.username || '').trim().toLowerCase();
+    const fname = String(this.currentUser.namaLengkap || '').trim().toLowerCase();
+    return (
+      uname === 'admin' ||
+      this.currentUser.id === 'usr-admin-1' ||
+      fname.includes('administrator biktren')
+    );
+  }
+
+  /**
+   * Mengambil konfigurasi Batas Waktu Input/Edit/Ubah Perencanaan DPPK & RAB
+   */
+  getInputDeadlineConfig() {
+    this.state.master = this.state.master || {};
+    if (!this.state.master.inputDeadline) {
+      const fromStorage = this.loadInputDeadlineFromStorage();
+      this.state.master.inputDeadline = fromStorage || {
+        enabled: false,
+        startAt: '',
+        endAt: '',
+        note: '',
+        updatedAt: 0,
+        updatedBy: ''
+      };
+    }
+    return this.state.master.inputDeadline;
+  }
+
+  /**
+   * Menyimpan pengaturan Batas Waktu Input/Edit/Ubah DPPK & RAB
+   */
+  setInputDeadlineConfig({ enabled, startAt, endAt, note }) {
+    const config = {
+      enabled: Boolean(enabled),
+      startAt: String(startAt || '').trim(),
+      endAt: String(endAt || '').trim(),
+      note: String(note || '').trim(),
+      updatedAt: Date.now(),
+      updatedBy: this.currentUser ? this.currentUser.namaLengkap : 'Administrator Biktren'
+    };
+    this.state.master = this.state.master || {};
+    this.state.master.inputDeadline = config;
+    this.saveInputDeadlineToStorage(config);
+    this.saveState(true);
+    return config;
+  }
+
+  /**
+   * Mengecek status periode batas waktu input/edit/ubah DPPK & RAB saat ini
+   */
+  getInputDeadlineStatus() {
+    const cfg = this.getInputDeadlineConfig();
+    if (!cfg || !cfg.enabled || (!cfg.startAt && !cfg.endAt)) {
+      return {
+        isActive: false,
+        isLocked: false,
+        reason: 'open',
+        config: cfg,
+        label: 'Akses Input/Edit DPPK & RAB Terbuka (Tanpa Batas Waktu)'
+      };
+    }
+
+    const nowMs = Date.now();
+    const startMs = cfg.startAt ? new Date(cfg.startAt).getTime() : null;
+    const endMs = cfg.endAt ? new Date(cfg.endAt).getTime() : null;
+
+    const formatDt = (isoStr) => {
+      if (!isoStr) return '-';
+      const dt = new Date(isoStr);
+      if (isNaN(dt.getTime())) return isoStr;
+      return dt.toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }) + ' WIB';
+    };
+
+    const startFormatted = cfg.startAt ? formatDt(cfg.startAt) : '';
+    const endFormatted = cfg.endAt ? formatDt(cfg.endAt) : '';
+
+    if (startMs && !isNaN(startMs) && nowMs < startMs) {
+      return {
+        isActive: true,
+        isLocked: true,
+        reason: 'before_start',
+        config: cfg,
+        startFormatted,
+        endFormatted,
+        label: `Periode input/edit DPPK & RAB belum dibuka (Dibuka mulai ${startFormatted}${endFormatted ? ` s/d ${endFormatted}` : ''}).`
+      };
+    }
+
+    if (endMs && !isNaN(endMs) && nowMs > endMs) {
+      return {
+        isActive: true,
+        isLocked: true,
+        reason: 'expired',
+        config: cfg,
+        startFormatted,
+        endFormatted,
+        label: `Batas waktu input/edit/ubah DPPK & RAB telah berakhir pada ${endFormatted}.`
+      };
+    }
+
+    return {
+      isActive: true,
+      isLocked: false,
+      reason: 'within_window',
+      config: cfg,
+      startFormatted,
+      endFormatted,
+      label: `Periode input/edit DPPK & RAB sedang dibuka${endFormatted ? ` hingga ${endFormatted}` : ''}.`
+    };
+  }
+
+  /**
+   * Mengecek apakah saat ini DPPK & RAB terkunci karena batas waktu
+   */
+  isDppkRabLocked() {
+    return this.getInputDeadlineStatus().isLocked;
+  }
+
+  assertDppkRabEditable() {
+    const status = this.getInputDeadlineStatus();
+    if (status.isLocked) {
+      throw new Error(status.label + (status.config?.note ? ` (${status.config.note})` : ''));
+    }
   }
 
   login(username, password) {
@@ -253,6 +422,17 @@ class Store {
       newState.master.usersUpdatedAt = localUpdatedAt;
     } else {
       this.saveUsersToStorage(cloudUsers, cloudUpdatedAt);
+    }
+
+    // Pertahankan pengaturan Batas Waktu Input DPPK & RAB terbaru antara lokal dan Cloud
+    const localDeadline = this.loadInputDeadlineFromStorage() || this.state.master?.inputDeadline;
+    const cloudDeadline = newState.master?.inputDeadline;
+    const localDlAt = Number(localDeadline?.updatedAt) || 0;
+    const cloudDlAt = Number(cloudDeadline?.updatedAt) || 0;
+    if (localDeadline && (!cloudDeadline || localDlAt >= cloudDlAt)) {
+      newState.master.inputDeadline = localDeadline;
+    } else if (cloudDeadline) {
+      this.saveInputDeadlineToStorage(cloudDeadline);
     }
 
     const localKatalogOps = this.state.master?.katalogCustomOps;
@@ -720,6 +900,7 @@ class Store {
   // ============================================================================
 
   addProgram({ kode, nama }) {
+    this.assertDppkRabEditable();
     const cleanKode = String(kode || (this.state.programs.length + 1)).trim();
     const formattedNama = nama.startsWith(cleanKode) ? nama : `${cleanKode}. ${nama}`;
     const newProg = {
@@ -733,6 +914,7 @@ class Store {
   }
 
   updateProgram(id, { kode, nama }) {
+    this.assertDppkRabEditable();
     const idx = this.state.programs.findIndex(p => p.id === id);
     if (idx === -1) return null;
     const oldProg = this.state.programs[idx];
@@ -747,6 +929,7 @@ class Store {
   }
 
   deleteProgram(id) {
+    this.assertDppkRabEditable();
     const kegIds = this.state.kegiatans.filter(k => k.programId === id).map(k => k.id);
     this.state.rabItems = this.state.rabItems.filter(r => !kegIds.includes(r.kegiatanId));
     this.state.kegiatans = this.state.kegiatans.filter(k => k.programId !== id);
@@ -755,6 +938,7 @@ class Store {
   }
 
   addKegiatan({ programId, satker, subSatker, kode, nama, indikator, sasaran, tanggalList }) {
+    this.assertDppkRabEditable();
     const prog = this.state.programs.find(p => p.id === programId);
     if (!prog) throw new Error('Program induk tidak ditemukan');
 
@@ -780,6 +964,7 @@ class Store {
   }
 
   updateKegiatan(id, { programId, satker, subSatker, kode, nama, indikator, sasaran, tanggalList, dateEntries }) {
+    this.assertDppkRabEditable();
     const idx = this.state.kegiatans.findIndex(k => k.id === id);
     if (idx === -1) return null;
     const oldKeg = this.state.kegiatans[idx];
@@ -868,6 +1053,7 @@ class Store {
   }
 
   deleteKegiatan(id) {
+    this.assertDppkRabEditable();
     this.state.rabItems = this.state.rabItems.filter(r => r.kegiatanId !== id);
     this.state.kegiatans = this.state.kegiatans.filter(k => k.id !== id);
     this.saveState();
@@ -878,6 +1064,7 @@ class Store {
   // ============================================================================
 
   addRabItem(payload) {
+    this.assertDppkRabEditable();
     const keg = this.state.kegiatans.find(k => k.id === payload.kegiatanId);
     const kegDates = keg ? keg.tanggalList : [];
     const defaultQty = Number(payload.kuantitasJml) || 1;
@@ -906,6 +1093,7 @@ class Store {
   }
 
   updateRabItem(id, payload) {
+    this.assertDppkRabEditable();
     const idx = this.state.rabItems.findIndex(r => r.id === id);
     if (idx === -1) return null;
     const oldItem = this.state.rabItems[idx];
@@ -933,6 +1121,7 @@ class Store {
   }
 
   deleteRabItem(id) {
+    this.assertDppkRabEditable();
     this.state.rabItems = this.state.rabItems.filter(r => r.id !== id);
     this.saveState();
   }
@@ -942,6 +1131,7 @@ class Store {
    * langsung dari kartu biru "Detail Per Waktu Pelaksanaan"
    */
   updateRabItemDateAllocation(rabId, targetDate, { enabled, qty }) {
+    this.assertDppkRabEditable();
     const item = this.state.rabItems.find(r => r.id === rabId);
     if (!item) return;
     const keg = this.state.kegiatans.find(k => k.id === item.kegiatanId);
@@ -1101,6 +1291,7 @@ class Store {
       master: {
         users: this.getUsers(),
         usersUpdatedAt: this.state.master?.usersUpdatedAt || Date.now(),
+        inputDeadline: this.getInputDeadlineConfig(),
         katalogCustomOps: this.state.master?.katalogCustomOps || undefined
       }
     };

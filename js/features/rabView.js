@@ -9,12 +9,12 @@
  * Serta dilengkapi Popup Katalog Barang & Jasa (3.412+ item dari Sheet KATALOG) dengan Search, Checkbox, & Pagination!
  */
 
-import { store } from '../state/store.js?v=202718';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202718';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202718';
-import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202718';
-import { showToast } from '../components/toast.js?v=202718';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202718';
+import { store } from '../state/store.js?v=202719';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202719';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202719';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202719';
+import { showToast } from '../components/toast.js?v=202719';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202719';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -188,8 +188,26 @@ export function renderRabView(container, options = {}) {
   store.saveUiState('rabViewState', rabViewState);
 
   const { rabSummaryRows, rabPerDateRows } = store.buildSheetExportPayload();
+  const dlStatus = store.getInputDeadlineStatus();
+  const deadlineBannerHtml = dlStatus.isActive ? `
+    <div class="deadline-banner-alert ${dlStatus.isLocked ? 'is-locked' : 'is-open'}">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          ${dlStatus.isLocked
+            ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
+            : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
+          }
+        </svg>
+        <div>
+          <div style="font-weight:800;">${escapeHtml(dlStatus.label)}</div>
+          ${dlStatus.config?.note ? `<div style="font-size:11.5px; opacity:0.9; margin-top:1px;">${escapeHtml(dlStatus.config.note)}</div>` : ''}
+        </div>
+      </div>
+    </div>
+  ` : '';
 
   container.innerHTML = `
+    ${deadlineBannerHtml}
     <!-- SWITCHER 3 TAMPILAN RAB -->
     <div class="surface-card" style="margin-bottom:16px;">
       <div style="padding:13px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; background:var(--slate-50);">
@@ -250,6 +268,10 @@ export function renderRabView(container, options = {}) {
 
   // Tombol + Tambah Item RAB
   container.querySelector('#btn-top-add-rab')?.addEventListener('click', () => {
+    if (store.isDppkRabLocked()) {
+      showToast(store.getInputDeadlineStatus().label, 'error');
+      return;
+    }
     const defaultKeg = rabViewState.mode === 'detail_waktu'
       ? rabViewState.selectedKegiatanId
       : rabViewState.filterKegiatanId;
