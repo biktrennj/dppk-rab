@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/variables.css?v=202705" />
   <link rel="stylesheet" href="./css/layout.css?v=202705" />
-  <link rel="stylesheet" href="./css/components.css?v=202717" />
+  <link rel="stylesheet" href="./css/components.css?v=202718" />
 </head>
 <body>
   <div class="app-shell" id="app-shell">
@@ -136,6 +136,11 @@
             <span id="sync-status-text">Database Lokal &amp; Sheet</span>
           </div>
 
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-page" title="Refresh halaman &amp; data terbaru (Filter &amp; posisi menu tetap terjaga)">
+            <svg id="icon-refresh-page" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span class="btn-text-responsive">Refresh</span>
+          </button>
+
           <button type="button" class="btn btn-secondary btn-sm" id="btn-pull-sheet" title="Tarik data terbaru dari Google Spreadsheet">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span class="btn-text-responsive">Tarik Sheet</span>
@@ -217,6 +222,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=202716"></script>
+  <script type="module" src="./js/app.js?v=202718"></script>
 </body>
 </html>

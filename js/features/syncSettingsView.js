@@ -4,11 +4,11 @@
  * secara langsung (2 arah) oleh banyak pengguna.
  */
 
-import { store } from '../state/store.js?v=202716';
-import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202716';
-import { openConfirmModal } from '../components/modal.js?v=202716';
-import { showToast } from '../components/toast.js?v=202716';
-import { escapeHtml } from '../utils/formatters.js?v=202716';
+import { store } from '../state/store.js?v=202718';
+import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202718';
+import { openConfirmModal } from '../components/modal.js?v=202718';
+import { showToast } from '../components/toast.js?v=202718';
+import { escapeHtml } from '../utils/formatters.js?v=202718';
 
 export function renderSyncSettingsView(container) {
   const settings = store.settings;

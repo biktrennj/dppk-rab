@@ -13,7 +13,7 @@
  *   - Kolom: TANGGAL | PROGRAM & KEGIATAN | ANGGARAN | PIC & UNIT | WILAYAH KERJA | AKSI (Detail)
  */
 
-import { store } from '../state/store.js?v=202716';
+import { store } from '../state/store.js?v=202718';
 import {
   BULAN_INDO,
   BULAN_PENDEK,
@@ -22,10 +22,10 @@ import {
   formatDateIndo,
   getHijriDateParts,
   escapeHtml
-} from '../utils/formatters.js?v=202716';
-import { openModal } from '../components/modal.js?v=202716';
+} from '../utils/formatters.js?v=202718';
+import { openModal } from '../components/modal.js?v=202718';
 
-let kalenderState = {
+let kalenderState = store.getUiState('kalenderState', {
   userChangedPeriod: false,
   viewMode: 'bulanan', // 'bulanan' | 'tahunan'
   year: 2027,
@@ -36,7 +36,7 @@ let kalenderState = {
   subSatker: '',
   kepengurusan: '', // '' | 'Putra' | 'Putri'
   anggaran: ''      // '' | 'Beranggaran' | 'Non Anggaran'
-};
+});
 
 function ensureInitialMonthYear() {
   if (kalenderState.userChangedPeriod) return;
@@ -150,6 +150,7 @@ function buildFilteredOccurrences() {
 
 export function renderKalenderView(container, navigateToTab) {
   ensureInitialMonthYear();
+  store.saveUiState('kalenderState', kalenderState);
 
   const satkerList = store.getSatkerList(kalenderState.kepengurusan);
   const subSatkerOptions = store.getSubSatkerList(kalenderState.satker, kalenderState.kepengurusan);

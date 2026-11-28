@@ -11,12 +11,12 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202716';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202716';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202716';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202716';
-import { showToast } from '../components/toast.js?v=202716';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202716';
+import { store } from '../state/store.js?v=202718';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202718';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202718';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202718';
+import { showToast } from '../components/toast.js?v=202718';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202718';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -33,14 +33,14 @@ const BULAN_OPTIONS = [
   { value: '12', label: 'Desember' }
 ];
 
-let filterState = {
+let filterState = store.getUiState('dppkFilterState', {
   search: '',
   satker: '',
   subSatker: '',
   kepengurusan: '', // '' | 'Putra' | 'Putri'
   bulan: '',        // '' | '01'..'12'
   anggaran: ''      // '' | 'Beranggaran' | 'Non Anggaran'
-};
+});
 
 /**
  * Mengecek apakah sebuah kegiatan cocok dengan filter yang sedang aktif
@@ -138,6 +138,7 @@ function computeFilteredDppkData() {
 }
 
 export function renderDppkView(container, navigateToTab) {
+  store.saveUiState('dppkFilterState', filterState);
   const satkerList = store.getSatkerList(filterState.kepengurusan);
   const subSatkerOptions = store.getSubSatkerList(filterState.satker, filterState.kepengurusan);
 

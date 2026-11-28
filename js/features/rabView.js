@@ -9,12 +9,12 @@
  * Serta dilengkapi Popup Katalog Barang & Jasa (3.412+ item dari Sheet KATALOG) dengan Search, Checkbox, & Pagination!
  */
 
-import { store } from '../state/store.js?v=202716';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202716';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202716';
-import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202716';
-import { showToast } from '../components/toast.js?v=202716';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202716';
+import { store } from '../state/store.js?v=202718';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202718';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202718';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202718';
+import { showToast } from '../components/toast.js?v=202718';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202718';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -31,7 +31,7 @@ const BULAN_OPTIONS = [
   { value: '12', label: 'Desember' }
 ];
 
-let rabViewState = {
+let rabViewState = store.getUiState('rabViewState', {
   mode: 'default', // 'default' (1. Tabel RAB Spreadsheet) | 'per_tanggal' (2. Rincian Per Tanggal) | 'detail_waktu' (3. Detail Per Waktu / Kegiatan)
   selectedKegiatanId: '',
   filterSatker: '',
@@ -41,7 +41,7 @@ let rabViewState = {
   filterAnggaran: '',     // '' | 'Beranggaran' | 'Non Anggaran'
   filterKegiatanId: '',
   search: ''
-};
+});
 
 /**
  * Mengecek apakah sebuah item RAB atau kegiatan pada baris RAB cocok dengan 6 filter utama
@@ -185,6 +185,7 @@ export function renderRabView(container, options = {}) {
   } else if (options.mode) {
     rabViewState.mode = options.mode === 'spreadsheet' ? 'default' : options.mode;
   }
+  store.saveUiState('rabViewState', rabViewState);
 
   const { rabSummaryRows, rabPerDateRows } = store.buildSheetExportPayload();
 

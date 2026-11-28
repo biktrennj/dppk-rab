@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202716';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202716';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202716';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202718';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202718';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202718';
 
 class Store {
   constructor() {
@@ -191,6 +191,32 @@ class Store {
       localStorage.setItem(APP_CONFIG.storageKeys.settings, JSON.stringify(this.settings));
     } catch (e) {}
     if (notifyListeners) this.notify();
+  }
+
+  /**
+   * Menyimpan & memuat state UI (posisi menu aktif & filter aktif di DPPK, RAB, Kalender Kerja)
+   * menggunakan sessionStorage agar saat halaman di-refresh, filter dan posisi menu tetap terjaga.
+   */
+  getUiState(key, fallback) {
+    try {
+      const raw = sessionStorage.getItem('perencanaan2027_ui_state_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed[key] !== undefined) {
+          return parsed[key];
+        }
+      }
+    } catch (e) {}
+    return fallback;
+  }
+
+  saveUiState(key, value) {
+    try {
+      const raw = sessionStorage.getItem('perencanaan2027_ui_state_v1');
+      const parsed = raw ? JSON.parse(raw) : {};
+      parsed[key] = value;
+      sessionStorage.setItem('perencanaan2027_ui_state_v1', JSON.stringify(parsed));
+    } catch (e) {}
   }
 
   subscribe(listener) {
