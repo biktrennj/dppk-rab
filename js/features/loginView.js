@@ -27,11 +27,11 @@ export function renderLoginPage(onLoginSuccess) {
         <div>
           <div class="login-brand-badge">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-            <span>PERENCANAAN BIKTREN 2027</span>
+            <span>PERENCANAAN BIKTREN PUTRA 2027</span>
           </div>
           <h1 class="login-brand-title">Sistem Informasi DPPK, RAB &amp; Kalender Kerja</h1>
           <p class="login-brand-desc">
-            Platform perencanaan program, kegiatan, jadwal multi-tanggal, dan anggaran belanja Biro Kepesantrenan.
+            Platform perencanaan program, kegiatan, jadwal multi-tanggal, dan anggaran belanja Biro Kepesantrenan Putra.
           </p>
         </div>
 
@@ -113,7 +113,7 @@ export function renderLoginPage(onLoginSuccess) {
             Nurul Jadid © 2026-2027 - Developed by
           </div>
           <div style="font-size:13.5px; font-weight:800; color:var(--primary-700); letter-spacing:0.01em;">
-            @BIRO KEPESANTRENAN
+            @BIRO KEPESANTRENAN PUTRA
           </div>
         </div>
       </div>
