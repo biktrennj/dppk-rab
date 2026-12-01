@@ -11,18 +11,18 @@
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202728';
-import { renderDashboardView } from './features/dashboardView.js?v=202728';
-import { renderDppkView } from './features/dppkView.js?v=202728';
-import { renderRabView } from './features/rabView.js?v=202728';
-import { renderKalenderView } from './features/kalenderView.js?v=202728';
-import { renderMasterDataView } from './features/masterDataView.js?v=202728';
-import { renderUsersView } from './features/usersView.js?v=202728';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202728';
-import { renderLoginPage } from './features/loginView.js?v=202728';
-import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202728';
-import { showToast } from './components/toast.js?v=202728';
-import { APP_CONFIG } from './config/constants.js?v=202728';
+import { store } from './state/store.js?v=202729';
+import { renderDashboardView } from './features/dashboardView.js?v=202729';
+import { renderDppkView } from './features/dppkView.js?v=202729';
+import { renderRabView } from './features/rabView.js?v=202729';
+import { renderKalenderView } from './features/kalenderView.js?v=202729';
+import { renderMasterDataView } from './features/masterDataView.js?v=202729';
+import { renderUsersView } from './features/usersView.js?v=202729';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202729';
+import { renderLoginPage } from './features/loginView.js?v=202729';
+import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202729';
+import { showToast } from './components/toast.js?v=202729';
+import { APP_CONFIG } from './config/constants.js?v=202729';
 
 const TAB_META = {
   dashboard: {
@@ -547,12 +547,18 @@ function initApp() {
   if (store.settings.gasWebAppUrl) {
     pullFromGoogleSheets({ clearDirty: false })
       .then(async () => {
-        renderActiveTab();
-        if (store.hasAnyDirtyChanges() && store.isAdmin()) {
-          try {
-            await pushToGoogleSheets();
-            renderActiveTab();
-          } catch (_) {}
+        if (store.isLoggedIn()) {
+          renderActiveTab();
+          if (store.hasAnyDirtyChanges() && store.isAdmin()) {
+            try {
+              await pushToGoogleSheets();
+              renderActiveTab();
+            } catch (_) {}
+          }
+        } else {
+          // Saat user masih di halaman login, cukup perbarui data & daftar users di latar belakang
+          // tanpa me-render ulang form login agar ketikan username/password tidak ter-reset.
+          updateShellBadgesAndSyncStatus();
         }
       })
       .catch(() => {});
@@ -566,7 +572,8 @@ function initApp() {
       return;
     }
     if (!store.settings.gasWebAppUrl) return;
-    // Jangan ganggu jika user sedang membuka modal input/edit
+    // Jangan ganggu jika user sedang di halaman login atau membuka modal input/edit
+    if (!store.isLoggedIn()) return;
     if (document.querySelector('.modal-overlay')) return;
     if (store.hasAnyDirtyChanges()) return;
 

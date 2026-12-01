@@ -10,9 +10,9 @@
  * langsung di Google Spreadsheet terbaca 100% ke dalam aplikasi.
  */
 
-import { store } from '../state/store.js?v=202728';
-import { INITIAL_SEED_DATA } from '../config/constants.js?v=202728';
-import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202728';
+import { store } from '../state/store.js?v=202729';
+import { INITIAL_SEED_DATA } from '../config/constants.js?v=202729';
+import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202729';
 
 /**
  * Mengambil state terbaru dari Google Sheets (tanpa langsung menimpa store)

@@ -3,13 +3,24 @@
  * Menampilkan halaman login penuh layar (full-screen) sebelum pengguna masuk ke aplikasi.
  */
 
-import { store } from '../state/store.js?v=202728';
-import { showToast } from '../components/toast.js?v=202728';
+import { store } from '../state/store.js?v=202729';
+import { showToast } from '../components/toast.js?v=202729';
+
+let activeOnLoginSuccess = null;
 
 export function renderLoginPage(onLoginSuccess) {
+  activeOnLoginSuccess = onLoginSuccess;
+
   let overlay = document.getElementById('login-page-overlay');
   if (store.isLoggedIn()) {
     if (overlay) overlay.remove();
+    return;
+  }
+
+  // Jika halaman login sudah ter-render di DOM, jangan timpa ulang innerHTML-nya
+  // agar input username & password yang sedang diketik pengguna tidak berkedip/hilang
+  // ketika sinkronisasi latar belakang Google Sheets selesai merespons.
+  if (overlay && overlay.querySelector('#login-auth-form')) {
     return;
   }
 
@@ -141,8 +152,8 @@ export function renderLoginPage(onLoginSuccess) {
 
     overlay.remove();
     showToast(`Selamat datang, ${res.user.namaLengkap} (${res.user.role.toUpperCase()})!`, 'success');
-    if (typeof onLoginSuccess === 'function') {
-      onLoginSuccess(res.user);
+    if (typeof activeOnLoginSuccess === 'function') {
+      activeOnLoginSuccess(res.user);
     }
   });
 }
