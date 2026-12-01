@@ -13,7 +13,7 @@
  *   - Kolom: TANGGAL | PROGRAM & KEGIATAN | ANGGARAN | PIC & UNIT | WILAYAH KERJA | AKSI (Detail)
  */
 
-import { store } from '../state/store.js?v=202727';
+import { store } from '../state/store.js?v=202728';
 import {
   BULAN_INDO,
   BULAN_PENDEK,
@@ -22,8 +22,8 @@ import {
   formatDateIndo,
   getHijriDateParts,
   escapeHtml
-} from '../utils/formatters.js?v=202727';
-import { openModal } from '../components/modal.js?v=202727';
+} from '../utils/formatters.js?v=202728';
+import { openModal } from '../components/modal.js?v=202728';
 
 let kalenderState = store.getUiState('kalenderState', {
   userChangedPeriod: false,
@@ -185,14 +185,14 @@ export function renderKalenderView(container, navigateToTab) {
   // Daftar kegiatan yang ditampilkan di tabel bawah
   const displayedOccurrences = isBulanan
     ? (kalenderState.selectedDateIso
-        ? (occurrencesByDate.get(kalenderState.selectedDateIso) || [])
-        : monthOccurrences)
+      ? (occurrencesByDate.get(kalenderState.selectedDateIso) || [])
+      : monthOccurrences)
     : yearOccurrences;
 
   const listHeadingText = isBulanan
     ? (kalenderState.selectedDateIso
-        ? `Daftar Kegiatan - ${formatDateIndo(kalenderState.selectedDateIso, false)}`
-        : `Daftar Kegiatan - ${monthName} ${yearStr}`)
+      ? `Daftar Kegiatan - ${formatDateIndo(kalenderState.selectedDateIso, false)}`
+      : `Daftar Kegiatan - ${monthName} ${yearStr}`)
     : `Daftar Kegiatan - Tahun ${yearStr}`;
 
   const hasActiveFilter = Boolean(
@@ -350,12 +350,12 @@ export function renderKalenderView(container, navigateToTab) {
                 </td>
               </tr>
             ` : displayedOccurrences.map(occ => {
-              const parts = occ.dateIso.split('-');
-              const dayNum = parseInt(parts[2], 10);
-              const mIdx = parseInt(parts[1], 10) - 1;
-              const shortM = (BULAN_PENDEK[mIdx] || '').toUpperCase();
-              const isPutra = occ.kepengurusan === 'Putra';
-              return `
+    const parts = occ.dateIso.split('-');
+    const dayNum = parseInt(parts[2], 10);
+    const mIdx = parseInt(parts[1], 10) - 1;
+    const shortM = (BULAN_PENDEK[mIdx] || '').toUpperCase();
+    const isPutra = occ.kepengurusan === 'Putra';
+    return `
                 <tr>
                   <td>
                     <div class="kal-date-badge">
@@ -391,7 +391,7 @@ export function renderKalenderView(container, navigateToTab) {
                   </td>
                 </tr>
               `;
-            }).join('')}
+  }).join('')}
           </tbody>
         </table>
       </div>
@@ -526,7 +526,7 @@ function bindKalenderEvents(container, navigateToTab) {
     const inputAfter = container.querySelector('#kal-filter-search');
     if (inputAfter) {
       inputAfter.focus();
-      try { inputAfter.setSelectionRange(pos, pos); } catch (_) {}
+      try { inputAfter.setSelectionRange(pos, pos); } catch (_) { }
     }
   });
 

@@ -11,13 +11,13 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202727';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202727';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202727';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202727';
-import { showToast } from '../components/toast.js?v=202727';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202727';
-import { renderDppkKegiatanDetailSection } from './rabView.js?v=202727';
+import { store } from '../state/store.js?v=202728';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202728';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202728';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202728';
+import { showToast } from '../components/toast.js?v=202728';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202728';
+import { renderDppkKegiatanDetailSection } from './rabView.js?v=202728';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -202,9 +202,9 @@ export function renderDppkView(container, navigateToTab, options = {}) {
       <div style="display:flex; align-items:center; gap:10px;">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
           ${dlStatus.isLocked
-            ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
-            : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
-          }
+      ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
+      : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
+    }
         </svg>
         <div>
           <div style="font-weight:800;">${escapeHtml(dlStatus.label)}</div>
@@ -478,7 +478,7 @@ export function renderDppkView(container, navigateToTab, options = {}) {
     const inputAfter = container.querySelector('#dppk-filter-search');
     if (inputAfter) {
       inputAfter.focus();
-      try { inputAfter.setSelectionRange(pos, pos); } catch (_) {}
+      try { inputAfter.setSelectionRange(pos, pos); } catch (_) { }
     }
   });
 
@@ -712,9 +712,9 @@ function renderDppkRowsHtml(programEntries, hasAnyIndikator = false, hasAnySasar
         <td class="text-center font-mono">${idx + 1}</td>
         <td colspan="2" class="text-xs" style="color:var(--primary-800); font-weight:600;">
           ${uniqueSubSatkers.length > 0
-            ? `${uniqueSubSatkers.length} Sub Satuan Kerja`
-            : `<span class="text-muted">Lintas Satuan Kerja</span>`
-          }
+        ? `${uniqueSubSatkers.length} Sub Satuan Kerja`
+        : `<span class="text-muted">Lintas Satuan Kerja</span>`
+      }
         </td>
         <td colspan="5">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
@@ -754,15 +754,15 @@ function renderDppkRowsHtml(programEntries, hasAnyIndikator = false, hasAnySasar
           </td>
           <td class="${String(keg.indikator || '').trim() ? '' : 'text-center'}">
             ${String(keg.indikator || '').trim()
-              ? `<div class="multiline-cell">${escapeHtml(keg.indikator)}</div>`
-              : `<span class="text-muted text-xs" title="Belum diisi">&mdash;</span>`
-            }
+          ? `<div class="multiline-cell">${escapeHtml(keg.indikator)}</div>`
+          : `<span class="text-muted text-xs" title="Belum diisi">&mdash;</span>`
+        }
           </td>
           <td class="${String(keg.sasaran || '').trim() ? '' : 'text-center'}">
             ${String(keg.sasaran || '').trim()
-              ? escapeHtml(keg.sasaran)
-              : `<span class="text-muted text-xs" title="Belum diisi">&mdash;</span>`
-            }
+          ? escapeHtml(keg.sasaran)
+          : `<span class="text-muted text-xs" title="Belum diisi">&mdash;</span>`
+        }
           </td>
           <td>
             <div style="margin-bottom:4px;">
@@ -865,12 +865,24 @@ function openProgramModal(existingProg = null, onSaved) {
       const cleanNama = rawNama.replace(new RegExp(`^${kode}\\.?\\s*`), '');
       const fullNama = `${kode}. ${cleanNama}`;
 
-      if (existingProg) {
-        store.updateProgram(existingProg.id, { kode, nama: fullNama });
-        showToast('Program berhasil diperbarui!', 'success');
-      } else {
-        store.addProgram({ kode, nama: fullNama });
-        showToast('Program baru berhasil ditambahkan!', 'success');
+      // Validasi anti-duplikat nama Program (mengabaikan nomor urut, huruf besar/kecil, dan spasi ganda)
+      const duplicateProg = store.findDuplicateProgramByName(cleanNama, existingProg ? existingProg.id : null);
+      if (duplicateProg) {
+        showToast(`Nama Program sudah ada (${duplicateProg.nama}). Tidak boleh input program duplikat!`, 'error', 4500);
+        return false;
+      }
+
+      try {
+        if (existingProg) {
+          store.updateProgram(existingProg.id, { kode, nama: fullNama });
+          showToast('Program berhasil diperbarui!', 'success');
+        } else {
+          store.addProgram({ kode, nama: fullNama });
+          showToast('Program baru berhasil ditambahkan!', 'success');
+        }
+      } catch (err) {
+        showToast(err.message || 'Gagal menyimpan Program!', 'error', 4500);
+        return false;
       }
 
       if (onSaved) onSaved();

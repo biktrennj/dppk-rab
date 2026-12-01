@@ -4,11 +4,11 @@
  * - Konfigurasi Multi-User Read & Write Google Spreadsheet
  */
 
-import { store } from '../state/store.js?v=202727';
-import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202727';
-import { openConfirmModal } from '../components/modal.js?v=202727';
-import { showToast } from '../components/toast.js?v=202727';
-import { escapeHtml } from '../utils/formatters.js?v=202727';
+import { store } from '../state/store.js?v=202728';
+import { pullFromGoogleSheets, pushToGoogleSheets } from '../services/googleSheetsService.js?v=202728';
+import { openConfirmModal } from '../components/modal.js?v=202728';
+import { showToast } from '../components/toast.js?v=202728';
+import { escapeHtml } from '../utils/formatters.js?v=202728';
 
 export function renderSyncSettingsView(container) {
   const settings = store.settings;
@@ -46,9 +46,9 @@ export function renderSyncSettingsView(container) {
           <div style="display:flex; align-items:center; gap:10px;">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               ${deadlineStatus.isLocked
-                ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
-                : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
-              }
+      ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
+      : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
+    }
             </svg>
             <div>
               <div style="font-weight:800; font-size:13.5px;">${escapeHtml(deadlineStatus.label)}</div>
@@ -248,7 +248,7 @@ export function renderSyncSettingsView(container) {
       const codeBox = container.querySelector('#gas-code-display');
       if (codeBox) codeBox.textContent = code;
     })
-    .catch(() => {});
+    .catch(() => { });
 
   // Event Simpan Pengaturan Batas Waktu Input DPPK & RAB
   container.querySelector('#btn-save-deadline-config')?.addEventListener('click', () => {

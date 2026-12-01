@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202727';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202727';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202727';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202728';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202728';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202728';
 
 function normalizeCompareText(str) {
   return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -73,14 +73,14 @@ class Store {
           return { ...this.getEmptyDirtyTracker(), ...parsed };
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return this.getEmptyDirtyTracker();
   }
 
   saveDirtyTracker() {
     try {
       localStorage.setItem(APP_CONFIG.storageKeys.dirtyTracker, JSON.stringify(this.dirtyTracker));
-    } catch (e) {}
+    } catch (e) { }
   }
 
   clearDirtyTracker() {
@@ -230,7 +230,7 @@ class Store {
           };
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return null;
   }
 
@@ -243,7 +243,7 @@ class Store {
           usersUpdatedAt: updatedAt
         })
       );
-    } catch (e) {}
+    } catch (e) { }
   }
 
   loadInputDeadlineFromStorage() {
@@ -262,14 +262,14 @@ class Store {
           };
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return null;
   }
 
   saveInputDeadlineToStorage(configObj) {
     try {
       localStorage.setItem(APP_CONFIG.storageKeys.inputDeadline, JSON.stringify(configObj));
-    } catch (e) {}
+    } catch (e) { }
   }
 
   loadState() {
@@ -349,7 +349,7 @@ class Store {
           }
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return null;
   }
 
@@ -374,7 +374,7 @@ class Store {
         this.lastActivityWriteAt = 0;
         localStorage.removeItem(APP_CONFIG.storageKeys.authSession);
       }
-    } catch (e) {}
+    } catch (e) { }
     this.notify();
   }
 
@@ -392,7 +392,7 @@ class Store {
       this.lastActivityWriteAt = now;
       try {
         localStorage.setItem(APP_CONFIG.storageKeys.authSession, JSON.stringify(this.currentUser));
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 
@@ -416,7 +416,7 @@ class Store {
         lastActiveAt = Number(parsed.lastActivityAt);
         this.currentUser.lastActivityAt = lastActiveAt;
       }
-    } catch (e) {}
+    } catch (e) { }
 
     return (now - lastActiveAt) >= timeoutMs;
   }
@@ -606,7 +606,7 @@ class Store {
         }
         return { ...defaultSettings, ...parsed };
       }
-    } catch (e) {}
+    } catch (e) { }
     return defaultSettings;
   }
 
@@ -626,7 +626,7 @@ class Store {
   saveSettings(notifyListeners = true) {
     try {
       localStorage.setItem(APP_CONFIG.storageKeys.settings, JSON.stringify(this.settings));
-    } catch (e) {}
+    } catch (e) { }
     if (notifyListeners) this.notify();
   }
 
@@ -643,7 +643,7 @@ class Store {
           return parsed[key];
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return fallback;
   }
 
@@ -653,7 +653,7 @@ class Store {
       const parsed = raw ? JSON.parse(raw) : {};
       parsed[key] = value;
       sessionStorage.setItem('perencanaan2027_ui_state_v1', JSON.stringify(parsed));
-    } catch (e) {}
+    } catch (e) { }
   }
 
   subscribe(listener) {
@@ -863,8 +863,8 @@ class Store {
       const targetKeg = mergedKegiatans.find(k =>
         k.id === delKeg.id ||
         (normalizeCompareText(k.satker) === normalizeCompareText(delKeg.satker) &&
-         normalizeCompareText(k.subSatker) === normalizeCompareText(delKeg.subSatker) &&
-         normalizeCompareText(k.nama) === normalizeCompareText(delKeg.nama))
+          normalizeCompareText(k.subSatker) === normalizeCompareText(delKeg.subSatker) &&
+          normalizeCompareText(k.nama) === normalizeCompareText(delKeg.nama))
       );
       if (targetKeg) {
         mergedRabItems = mergedRabItems.filter(r => r.kegiatanId !== targetKeg.id);
@@ -886,8 +886,8 @@ class Store {
         k.id === localKeg.id ||
         k.id === upMeta.prevId ||
         (normalizeCompareText(k.satker) === normalizeCompareText(upMeta.prevSatker) &&
-         normalizeCompareText(k.subSatker) === normalizeCompareText(upMeta.prevSubSatker) &&
-         normalizeCompareText(k.nama) === normalizeCompareText(upMeta.prevNama))
+          normalizeCompareText(k.subSatker) === normalizeCompareText(upMeta.prevSubSatker) &&
+          normalizeCompareText(k.nama) === normalizeCompareText(upMeta.prevNama))
       );
 
       if (matchIdx >= 0) {
@@ -987,7 +987,7 @@ class Store {
       mergedRabItems = mergedRabItems.filter(r =>
         !(r.id === delRab.id ||
           (r.kegiatanId === targetKegId &&
-           normalizeCompareText(r.itemBelanja) === normalizeCompareText(delRab.itemBelanja)))
+            normalizeCompareText(r.itemBelanja) === normalizeCompareText(delRab.itemBelanja)))
       );
     }
 
@@ -1001,7 +1001,7 @@ class Store {
         r.id === localRab.id ||
         r.id === upRabMeta.prevId ||
         (r.kegiatanId === targetKegId &&
-         normalizeCompareText(r.itemBelanja) === normalizeCompareText(upRabMeta.prevItemBelanja || localRab.itemBelanja))
+          normalizeCompareText(r.itemBelanja) === normalizeCompareText(upRabMeta.prevItemBelanja || localRab.itemBelanja))
       );
 
       if (matchIdx >= 0) {
@@ -1225,7 +1225,7 @@ class Store {
           return parsed;
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return null;
   }
 
@@ -1238,7 +1238,7 @@ class Store {
           updatedAt: Date.now()
         })
       );
-    } catch (e) {}
+    } catch (e) { }
   }
 
   applyKatalogCustomOps(baseItems, ops) {
@@ -1522,8 +1522,25 @@ class Store {
   // Satuan Kerja & Sub Satuan Kerja melekat pada masing-masing Kegiatan.
   // ============================================================================
 
+  /**
+   * Mengecek apakah nama Program sudah terdaftar (mengabaikan nomor urut awalan, huruf besar/kecil, dan spasi ganda)
+   */
+  findDuplicateProgramByName(rawNama, excludeId = null) {
+    const cleanTarget = normalizeCompareText(String(rawNama || '').replace(/^\d+\.?\s*/, ''));
+    if (!cleanTarget) return null;
+    return this.state.programs.find(p => {
+      if (excludeId && p.id === excludeId) return false;
+      const existingClean = normalizeCompareText(String(p.nama || '').replace(/^\d+\.?\s*/, ''));
+      return existingClean === cleanTarget;
+    }) || null;
+  }
+
   addProgram({ kode, nama }) {
     this.assertDppkRabEditable();
+    const dup = this.findDuplicateProgramByName(nama);
+    if (dup) {
+      throw new Error(`Nama Program sudah terdaftar sebagai "${dup.nama}". Tidak boleh ada nama program duplikat!`);
+    }
     const cleanKode = String(kode || (this.state.programs.length + 1)).trim();
     const formattedNama = nama.startsWith(cleanKode) ? nama : `${cleanKode}. ${nama}`;
     const usedIds = new Set(this.state.programs.map(p => p.id));
@@ -1543,11 +1560,16 @@ class Store {
     const idx = this.state.programs.findIndex(p => p.id === id);
     if (idx === -1) return null;
     const oldProg = this.state.programs[idx];
+    const nextNama = nama || oldProg.nama;
+    const dup = this.findDuplicateProgramByName(nextNama, id);
+    if (dup) {
+      throw new Error(`Nama Program sudah digunakan oleh "${dup.nama}". Tidak boleh ada nama program duplikat!`);
+    }
     const cleanKode = String(kode || oldProg.kode).trim();
     this.state.programs[idx] = {
       ...oldProg,
       kode: cleanKode,
-      nama: nama || oldProg.nama
+      nama: nextNama
     };
     this.markProgramUpserted(this.state.programs[idx]);
     this.saveState();
@@ -1713,10 +1735,10 @@ class Store {
 
     const dateAllocations = Array.isArray(payload.dateAllocations)
       ? payload.dateAllocations.map(a => ({
-          date: a.date,
-          enabled: Boolean(a.enabled),
-          qty: Number(a.qty) || 0
-        }))
+        date: a.date,
+        enabled: Boolean(a.enabled),
+        qty: Number(a.qty) || 0
+      }))
       : kegDates.map(d => ({ date: d, enabled: true, qty: defaultQty }));
 
     const usedIds = new Set(this.state.rabItems.map(r => r.id));
@@ -1744,10 +1766,10 @@ class Store {
 
     const dateAllocations = Array.isArray(payload.dateAllocations)
       ? payload.dateAllocations.map(a => ({
-          date: a.date,
-          enabled: Boolean(a.enabled),
-          qty: Number(a.qty) || 0
-        }))
+        date: a.date,
+        enabled: Boolean(a.enabled),
+        qty: Number(a.qty) || 0
+      }))
       : oldItem.dateAllocations;
 
     this.state.rabItems[idx] = {
