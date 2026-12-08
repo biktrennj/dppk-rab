@@ -9,8 +9,8 @@
  * - Tabel Rekapitulasi Anggaran Kegiatan & Jadwal Pelaksanaan
  */
 
-import { store } from '../state/store.js?v=202731';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202731';
+import { store } from '../state/store.js?v=202732';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202732';
 
 function renderPctWithProgressBar(pct, barColor = 'var(--primary-600)') {
   const safePct = Math.max(0, Math.min(100, Number(pct) || 0));

@@ -440,6 +440,7 @@ body.dark-mode .form-control {
     border: none;
     background: transparent;
     color: var(--slate-500);
+    text-decoration: none;
     font-family: inherit;
     font-size: 10px;
     font-weight: 600;

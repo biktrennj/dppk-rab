@@ -5,17 +5,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dashboard</title>
-  <link rel="icon" type="image/x-icon" href="./favicon.ico?v=202731" />
-  <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png?v=202731" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=202731" />
+  <link rel="icon" type="image/x-icon" href="./favicon.ico?v=202732" />
+  <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png?v=202732" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=202732" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
   <link rel="stylesheet" href="./css/variables.css?v=202705" />
-  <link rel="stylesheet" href="./css/layout.css?v=202705" />
-  <link rel="stylesheet" href="./css/components.css?v=202731" />
+  <link rel="stylesheet" href="./css/layout.css?v=202732" />
+  <link rel="stylesheet" href="./css/components.css?v=202732" />
 </head>
 
 <body>
@@ -47,7 +47,7 @@
       </div>
 
       <nav class="sidebar-nav">
-        <button type="button" class="nav-item active" data-tab="dashboard" title="Dashboard">
+        <a href="./dashboard" class="nav-item active" data-tab="dashboard" title="Dashboard">
           <span class="nav-item-left">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -57,11 +57,11 @@
             </svg>
             <span class="nav-text">Dashboard</span>
           </span>
-        </button>
+        </a>
 
         <div class="nav-section-label">DATA MASTER</div>
 
-        <button type="button" class="nav-item" data-tab="dppk" title="Data DPPK">
+        <a href="./dppk" class="nav-item" data-tab="dppk" title="Data DPPK">
           <span class="nav-item-left">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="8" y1="6" x2="21" y2="6" />
@@ -74,9 +74,9 @@
             <span class="nav-text">Data DPPK</span>
           </span>
           <span class="nav-badge" id="nav-badge-dppk">0</span>
-        </button>
+        </a>
 
-        <button type="button" class="nav-item" data-tab="rab" title="RAB / Rincian Bulanan">
+        <a href="./rab" class="nav-item" data-tab="rab" title="RAB / Rincian Bulanan">
           <span class="nav-item-left">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
@@ -85,9 +85,9 @@
             <span class="nav-text">RAB &amp; Rincian</span>
           </span>
           <span class="nav-badge" id="nav-badge-rab">0</span>
-        </button>
+        </a>
 
-        <button type="button" class="nav-item" data-tab="kalender" title="Kalender Kerja">
+        <a href="./kalender" class="nav-item" data-tab="kalender" title="Kalender Kerja">
           <span class="nav-item-left">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
@@ -97,11 +97,11 @@
             </svg>
             <span class="nav-text">Kalender Kerja</span>
           </span>
-        </button>
+        </a>
 
         <div class="nav-divider"></div>
 
-        <button type="button" class="nav-item" data-tab="master" title="Master Data">
+        <a href="./master" class="nav-item" data-tab="master" title="Master Data">
           <span class="nav-item-left">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <ellipse cx="12" cy="5" rx="9" ry="3" />
@@ -110,9 +110,9 @@
             </svg>
             <span class="nav-text">Master Data</span>
           </span>
-        </button>
+        </a>
 
-        <button type="button" class="nav-item" data-tab="users" id="nav-item-users"
+        <a href="./users" class="nav-item" data-tab="users" id="nav-item-users"
           title="Manajemen Users (Admin &amp; Reader)">
           <span class="nav-item-left">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -124,9 +124,9 @@
             <span class="nav-text">Users</span>
           </span>
           <span class="nav-badge" id="nav-badge-users">2</span>
-        </button>
+        </a>
 
-        <button type="button" class="nav-item" data-tab="sync" title="Pengaturan &amp; Koneksi Google Sheet">
+        <a href="./pengaturan" class="nav-item" data-tab="sync" title="Pengaturan &amp; Koneksi Google Sheet">
           <span class="nav-item-left">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="3" />
@@ -135,7 +135,7 @@
             </svg>
             <span class="nav-text">Pengaturan</span>
           </span>
-        </button>
+        </a>
 
         <button type="button" class="nav-item" id="btn-toggle-darkmode" title="Mode Gelap / Terang">
           <span class="nav-item-left">
@@ -247,7 +247,7 @@
 
     <!-- MOBILE BOTTOM BAR (ICON BULAT MASING-MASING MENU) -->
     <nav class="mobile-bottom-bar" id="mobile-bottom-bar" aria-label="Navigasi Mobile">
-      <button type="button" class="mobile-nav-item active" data-tab="dashboard">
+      <a href="./dashboard" class="mobile-nav-item active" data-tab="dashboard">
         <span class="mobile-nav-icon">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -257,9 +257,9 @@
           </svg>
         </span>
         <span>Home</span>
-      </button>
+      </a>
 
-      <button type="button" class="mobile-nav-item" data-tab="dppk">
+      <a href="./dppk" class="mobile-nav-item" data-tab="dppk">
         <span class="mobile-nav-icon">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="8" y1="6" x2="21" y2="6" />
@@ -271,9 +271,9 @@
           </svg>
         </span>
         <span>DPPK</span>
-      </button>
+      </a>
 
-      <button type="button" class="mobile-nav-item" data-tab="rab">
+      <a href="./rab" class="mobile-nav-item" data-tab="rab">
         <span class="mobile-nav-icon">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
@@ -281,9 +281,9 @@
           </svg>
         </span>
         <span>RAB</span>
-      </button>
+      </a>
 
-      <button type="button" class="mobile-nav-item" data-tab="kalender">
+      <a href="./kalender" class="mobile-nav-item" data-tab="kalender">
         <span class="mobile-nav-icon">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
@@ -293,9 +293,9 @@
           </svg>
         </span>
         <span>Kalender</span>
-      </button>
+      </a>
 
-      <button type="button" class="mobile-nav-item" data-tab="master">
+      <a href="./master" class="mobile-nav-item" data-tab="master">
         <span class="mobile-nav-icon">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <ellipse cx="12" cy="5" rx="9" ry="3" />
@@ -304,9 +304,9 @@
           </svg>
         </span>
         <span>Master</span>
-      </button>
+      </a>
 
-      <button type="button" class="mobile-nav-item" data-tab="users">
+      <a href="./users" class="mobile-nav-item" data-tab="users">
         <span class="mobile-nav-icon">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -316,9 +316,9 @@
           </svg>
         </span>
         <span>Users</span>
-      </button>
+      </a>
 
-      <button type="button" class="mobile-nav-item" data-tab="sync">
+      <a href="./pengaturan" class="mobile-nav-item" data-tab="sync">
         <span class="mobile-nav-icon">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3" />
@@ -327,11 +327,11 @@
           </svg>
         </span>
         <span>Atur</span>
-      </button>
+      </a>
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=202731"></script>
+  <script type="module" src="./js/app.js?v=202732"></script>
 </body>
 
 </html>

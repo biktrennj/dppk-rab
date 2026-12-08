@@ -11,18 +11,18 @@
  * serta status sinkronisasi real-time di Topbar dan Sidebar.
  */
 
-import { store } from './state/store.js?v=202731';
-import { renderDashboardView } from './features/dashboardView.js?v=202731';
-import { renderDppkView } from './features/dppkView.js?v=202731';
-import { renderRabView } from './features/rabView.js?v=202731';
-import { renderKalenderView } from './features/kalenderView.js?v=202731';
-import { renderMasterDataView } from './features/masterDataView.js?v=202731';
-import { renderUsersView } from './features/usersView.js?v=202731';
-import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202731';
-import { renderLoginPage } from './features/loginView.js?v=202731';
-import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202731';
-import { showToast } from './components/toast.js?v=202731';
-import { APP_CONFIG } from './config/constants.js?v=202731';
+import { store } from './state/store.js?v=202732';
+import { renderDashboardView } from './features/dashboardView.js?v=202732';
+import { renderDppkView } from './features/dppkView.js?v=202732';
+import { renderRabView } from './features/rabView.js?v=202732';
+import { renderKalenderView } from './features/kalenderView.js?v=202732';
+import { renderMasterDataView } from './features/masterDataView.js?v=202732';
+import { renderUsersView } from './features/usersView.js?v=202732';
+import { renderSyncSettingsView } from './features/syncSettingsView.js?v=202732';
+import { renderLoginPage } from './features/loginView.js?v=202732';
+import { pullFromGoogleSheets, pushToGoogleSheets, scheduleAutoPushToGoogleSheets } from './services/googleSheetsService.js?v=202732';
+import { showToast } from './components/toast.js?v=202732';
+import { APP_CONFIG } from './config/constants.js?v=202732';
 
 const TAB_META = {
   dashboard: {
@@ -408,10 +408,19 @@ function initInactivitySessionMonitor() {
 function initApp() {
   initInactivitySessionMonitor();
 
-  // Sidebar & Mobile Bottom Bar navigation clicks
-  document.querySelectorAll('.nav-item[data-tab], .mobile-nav-item[data-tab]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = btn.getAttribute('data-tab');
+  // Sidebar & Mobile Bottom Bar navigation links (native <a href> + SPA click interception)
+  document.querySelectorAll('.nav-item[data-tab], .mobile-nav-item[data-tab]').forEach(link => {
+    const target = link.getAttribute('data-tab');
+    if (link.tagName === 'A' && target) {
+      link.setAttribute('href', buildUrlForRoute(target));
+    }
+
+    link.addEventListener('click', (e) => {
+      // Biarkan aksi bawaan browser berjalan (Open in new tab/window/split view via Ctrl/Cmd/Shift/Alt/Middle-click)
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
       if (target === 'rab') {
         navigateToTab('rab', { mode: 'spreadsheet' });
       } else if (target === 'dppk') {
