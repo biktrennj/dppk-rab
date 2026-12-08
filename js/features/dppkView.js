@@ -11,13 +11,13 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202729';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202729';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202729';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202729';
-import { showToast } from '../components/toast.js?v=202729';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202729';
-import { renderDppkKegiatanDetailSection } from './rabView.js?v=202729';
+import { store } from '../state/store.js?v=202730';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202730';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202730';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202730';
+import { showToast } from '../components/toast.js?v=202730';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202730';
+import { renderDppkKegiatanDetailSection } from './rabView.js?v=202730';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -176,7 +176,18 @@ export function renderDppkView(container, navigateToTab, options = {}) {
   }
 
   const satkerList = store.getSatkerList(filterState.kepengurusan);
-  const subSatkerOptions = store.getSubSatkerList(filterState.satker, filterState.kepengurusan);
+  // Validasi Parent-Child Strict: Satuan Kerja (Parent) -> Sub Satuan Kerja (Child)
+  if (filterState.satker && !satkerList.some(s => s.nama === filterState.satker)) {
+    filterState.satker = '';
+    filterState.subSatker = '';
+  }
+  const subSatkerOptions = filterState.satker
+    ? store.getSubSatkerList(filterState.satker, filterState.kepengurusan)
+    : [];
+  if (!filterState.satker || (filterState.subSatker && !subSatkerOptions.includes(filterState.subSatker))) {
+    filterState.subSatker = '';
+  }
+  store.saveUiState('dppkFilterState', filterState);
 
   const {
     programEntries,
@@ -290,14 +301,21 @@ export function renderDppkView(container, navigateToTab, options = {}) {
           </select>
         </div>
 
-        <!-- 3. Semua Sub Satuan Kerja -->
+        <!-- 3. Sub Satuan Kerja (Child dari Satuan Kerja — Strict Parent-Child) -->
         <div class="filter-input-wrap">
           <span class="filter-input-icon">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </span>
-          <select id="dppk-filter-subsatker" class="form-control">
-            <option value="">Semua Sub Satuan Kerja</option>
-            ${subSatkerOptions.map(sub => `<option value="${escapeHtml(sub)}" ${filterState.subSatker === sub ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}
+          <select
+            id="dppk-filter-subsatker"
+            class="form-control"
+            ${!filterState.satker ? 'disabled title="Pilih Satuan Kerja terlebih dahulu"' : ''}
+          >
+            ${!filterState.satker
+              ? `<option value="">Pilih Satuan Kerja dahulu...</option>`
+              : `<option value="">Semua Sub Satuan Kerja (${subSatkerOptions.length})</option>
+                 ${subSatkerOptions.map(sub => `<option value="${escapeHtml(sub)}" ${filterState.subSatker === sub ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}`
+            }
           </select>
         </div>
 

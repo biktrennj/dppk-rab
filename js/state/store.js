@@ -13,9 +13,9 @@
  *     Kuantitas = qty tanggal tersebut, Frekuensi = 1 Kali, Volume = qty, Jumlah = qty * hargaSatuan.
  */
 
-import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202729';
-import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202729';
-import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202729';
+import { APP_CONFIG, INITIAL_SEED_DATA, PERMANENT_SATKER_LIST, DEFAULT_USERS_LIST } from '../config/constants.js?v=202730';
+import { KATALOG_SHEET_DATA } from '../config/katalogData.js?v=202730';
+import { formatDateIndo, formatDateListForSheet, generateId } from '../utils/formatters.js?v=202730';
 
 function normalizeCompareText(str) {
   return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -59,6 +59,7 @@ class Store {
       deletedUsers: {},
       deadlineModified: false,
       katalogModified: false,
+      satkerModified: false,
       fullResetRequested: false,
       lastModifiedAt: 0
     };
@@ -118,6 +119,7 @@ class Store {
       this.hasPendingDataMutations() ||
       d.deadlineModified ||
       d.katalogModified ||
+      d.satkerModified ||
       Object.keys(d.upsertedUsers || {}).length > 0 ||
       Object.keys(d.deletedUsers || {}).length > 0
     );
@@ -272,16 +274,51 @@ class Store {
     } catch (e) { }
   }
 
+  loadSatkerFromStorage() {
+    try {
+      const raw = localStorage.getItem(APP_CONFIG.storageKeys.satkerList);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.satkerList) && parsed.satkerList.length > 0) {
+          return {
+            satkerList: parsed.satkerList,
+            satkerUpdatedAt: Number(parsed.satkerUpdatedAt) || 0
+          };
+        }
+      }
+    } catch (e) { }
+    return null;
+  }
+
+  saveSatkerToStorage(satkerList, updatedAt = Date.now()) {
+    try {
+      localStorage.setItem(
+        APP_CONFIG.storageKeys.satkerList,
+        JSON.stringify({
+          satkerList,
+          satkerUpdatedAt: updatedAt
+        })
+      );
+    } catch (e) { }
+  }
+
   loadState() {
     const dedicatedUsers = this.loadUsersFromStorage();
     const dedicatedDeadline = this.loadInputDeadlineFromStorage();
+    const dedicatedSatker = this.loadSatkerFromStorage();
     try {
       const saved = localStorage.getItem(APP_CONFIG.storageKeys.state);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && Array.isArray(parsed.programs) && Array.isArray(parsed.kegiatans)) {
           parsed.master = parsed.master || {};
-          parsed.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
+          if (dedicatedSatker && dedicatedSatker.satkerList.length > 0) {
+            parsed.master.satkerList = dedicatedSatker.satkerList;
+            parsed.master.satkerUpdatedAt = dedicatedSatker.satkerUpdatedAt;
+          } else if (!Array.isArray(parsed.master.satkerList) || parsed.master.satkerList.length === 0) {
+            parsed.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
+            parsed.master.satkerUpdatedAt = 0;
+          }
           if (dedicatedUsers && dedicatedUsers.users.length > 0) {
             parsed.master.users = dedicatedUsers.users;
             parsed.master.usersUpdatedAt = dedicatedUsers.usersUpdatedAt;
@@ -299,6 +336,10 @@ class Store {
       console.warn('Gagal memuat state dari localStorage, menggunakan seed data:', e);
     }
     const seed = JSON.parse(JSON.stringify(INITIAL_SEED_DATA));
+    if (dedicatedSatker && dedicatedSatker.satkerList.length > 0) {
+      seed.master.satkerList = dedicatedSatker.satkerList;
+      seed.master.satkerUpdatedAt = dedicatedSatker.satkerUpdatedAt;
+    }
     if (dedicatedUsers && dedicatedUsers.users.length > 0) {
       seed.master.users = dedicatedUsers.users;
       seed.master.usersUpdatedAt = dedicatedUsers.usersUpdatedAt;
@@ -691,9 +732,31 @@ class Store {
    */
   mergeCloudStateWithLocalDirty(cloudState) {
     cloudState.master = cloudState.master || {};
-    cloudState.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
 
     const d = this.dirtyTracker || this.getEmptyDirtyTracker();
+
+    // 0. SINKRONISASI MASTER SATUAN KERJA & SUB SATUAN KERJA
+    const localSatkerObj = this.loadSatkerFromStorage();
+    const localSatkerList = localSatkerObj?.satkerList || this.state.master?.satkerList;
+    const cloudSatkerList = Array.isArray(cloudState.master.satkerList) && cloudState.master.satkerList.length > 0
+      ? cloudState.master.satkerList
+      : null;
+
+    if (d.satkerModified && Array.isArray(localSatkerList) && localSatkerList.length > 0) {
+      cloudState.master.satkerList = JSON.parse(JSON.stringify(localSatkerList));
+      cloudState.master.satkerUpdatedAt = Date.now();
+      this.saveSatkerToStorage(cloudState.master.satkerList, cloudState.master.satkerUpdatedAt);
+    } else if (cloudSatkerList) {
+      cloudState.master.satkerList = JSON.parse(JSON.stringify(cloudSatkerList));
+      cloudState.master.satkerUpdatedAt = Number(cloudState.master.satkerUpdatedAt) || Date.now();
+      this.saveSatkerToStorage(cloudState.master.satkerList, cloudState.master.satkerUpdatedAt);
+    } else if (Array.isArray(localSatkerList) && localSatkerList.length > 0) {
+      cloudState.master.satkerList = JSON.parse(JSON.stringify(localSatkerList));
+      cloudState.master.satkerUpdatedAt = Number(localSatkerObj?.satkerUpdatedAt) || 0;
+    } else {
+      cloudState.master.satkerList = JSON.parse(JSON.stringify(PERMANENT_SATKER_LIST));
+      cloudState.master.satkerUpdatedAt = 0;
+    }
 
     // 1. SINKRONISASI BATAS WAKTU INPUT (DEADLINE)
     // Selalu utamakan dari Cloud kecuali Administrator Biktren baru saja mengubah deadline di sesi lokal ini
@@ -1193,6 +1256,184 @@ class Store {
     }
     const found = satkers.find(s => s.nama === satkerNama);
     return found ? found.subSatkers : [];
+  }
+
+  getParentSatkerBySubSatker(subSatkerNama) {
+    if (!subSatkerNama) return null;
+    const target = normalizeCompareText(subSatkerNama);
+    return (this.state.master.satkerList || []).find(s =>
+      Array.isArray(s.subSatkers) && s.subSatkers.some(sub => normalizeCompareText(sub) === target)
+    ) || null;
+  }
+
+  countKegiatansBySatker(satkerNama) {
+    const target = normalizeCompareText(satkerNama);
+    return (this.state.kegiatans || []).filter(k => normalizeCompareText(k.satker) === target).length;
+  }
+
+  countKegiatansBySubSatker(satkerNama, subSatkerNama) {
+    const targetSatker = normalizeCompareText(satkerNama);
+    const targetSub = normalizeCompareText(subSatkerNama);
+    return (this.state.kegiatans || []).filter(k =>
+      normalizeCompareText(k.satker) === targetSatker &&
+      normalizeCompareText(k.subSatker) === targetSub
+    ).length;
+  }
+
+  // ============================================================================
+  // MUTATIONS: MASTER SATUAN KERJA & SUB SATUAN KERJA (EDITABLE + CASCADE RENAME)
+  // ============================================================================
+
+  persistSatkerChange() {
+    const now = Date.now();
+    this.state.master.satkerUpdatedAt = now;
+    this.dirtyTracker.satkerModified = true;
+    this.dirtyTracker.lastModifiedAt = now;
+    this.saveDirtyTracker();
+    this.saveSatkerToStorage(this.state.master.satkerList, now);
+    this.saveState(true);
+  }
+
+  addSatker({ nama, kepengurusan = 'Putra', subSatkers = [] }) {
+    const list = this.state.master.satkerList || [];
+    const cleanNama = String(nama || '').trim();
+    if (!cleanNama) throw new Error('Nama Satuan Kerja wajib diisi!');
+    if (list.some(s => normalizeCompareText(s.nama) === normalizeCompareText(cleanNama))) {
+      throw new Error(`Satuan Kerja "${cleanNama}" sudah terdaftar!`);
+    }
+    const cleanSubs = [...new Set(
+      (Array.isArray(subSatkers) ? subSatkers : [])
+        .map(x => String(x || '').trim())
+        .filter(Boolean)
+    )];
+    if (cleanSubs.length === 0) {
+      cleanSubs.push(cleanNama);
+    }
+    const usedIds = new Set(list.map(s => s.id));
+    const newSatker = {
+      id: buildDeterministicRecordId('satker', cleanNama, usedIds),
+      nama: cleanNama,
+      kepengurusan: kepengurusan === 'Putri' ? 'Putri' : 'Putra',
+      subSatkers: cleanSubs
+    };
+    list.push(newSatker);
+    this.state.master.satkerList = list;
+    this.persistSatkerChange();
+    return newSatker;
+  }
+
+  updateSatker(satkerId, { nama, kepengurusan }) {
+    const list = this.state.master.satkerList || [];
+    const idx = list.findIndex(s => s.id === satkerId);
+    if (idx === -1) throw new Error('Satuan Kerja tidak ditemukan!');
+
+    const oldSatker = list[idx];
+    const cleanNama = String(nama !== undefined ? nama : oldSatker.nama).trim();
+    if (!cleanNama) throw new Error('Nama Satuan Kerja wajib diisi!');
+    if (list.some((s, i) => i !== idx && normalizeCompareText(s.nama) === normalizeCompareText(cleanNama))) {
+      throw new Error(`Satuan Kerja "${cleanNama}" sudah digunakan!`);
+    }
+
+    const nextKep = kepengurusan === 'Putri' ? 'Putri' : 'Putra';
+    const oldNama = oldSatker.nama;
+
+    list[idx] = {
+      ...oldSatker,
+      nama: cleanNama,
+      kepengurusan: nextKep
+    };
+
+    // Cascade Rename: perbarui seluruh Kegiatan DPPK yang memakai nama Satuan Kerja lama
+    if (oldNama !== cleanNama) {
+      this.state.kegiatans.forEach(keg => {
+        if (keg.satker === oldNama) {
+          const prevKeg = { ...keg };
+          keg.satker = cleanNama;
+          this.markKegiatanUpserted(keg, prevKeg);
+        }
+      });
+    }
+
+    this.persistSatkerChange();
+    return list[idx];
+  }
+
+  deleteSatker(satkerId) {
+    const list = this.state.master.satkerList || [];
+    const target = list.find(s => s.id === satkerId);
+    if (!target) return;
+    if (list.length <= 1) {
+      throw new Error('Minimal harus tersisa 1 Satuan Kerja di Master Data!');
+    }
+    const usedCount = this.countKegiatansBySatker(target.nama);
+    if (usedCount > 0) {
+      throw new Error(`Satuan Kerja "${target.nama}" tidak dapat dihapus karena masih digunakan oleh ${usedCount} Kegiatan di DPPK!`);
+    }
+    this.state.master.satkerList = list.filter(s => s.id !== satkerId);
+    this.persistSatkerChange();
+  }
+
+  addSubSatker(satkerId, subNama) {
+    const list = this.state.master.satkerList || [];
+    const target = list.find(s => s.id === satkerId);
+    if (!target) throw new Error('Satuan Kerja induk tidak ditemukan!');
+
+    const cleanSub = String(subNama || '').trim();
+    if (!cleanSub) throw new Error('Nama Sub Satuan Kerja wajib diisi!');
+    target.subSatkers = Array.isArray(target.subSatkers) ? target.subSatkers : [];
+    if (target.subSatkers.some(sub => normalizeCompareText(sub) === normalizeCompareText(cleanSub))) {
+      throw new Error(`Sub Satuan Kerja "${cleanSub}" sudah ada di dalam ${target.nama}!`);
+    }
+    target.subSatkers.push(cleanSub);
+    this.persistSatkerChange();
+    return cleanSub;
+  }
+
+  updateSubSatker(satkerId, oldSubNama, newSubNama) {
+    const list = this.state.master.satkerList || [];
+    const target = list.find(s => s.id === satkerId);
+    if (!target) throw new Error('Satuan Kerja induk tidak ditemukan!');
+
+    const cleanNew = String(newSubNama || '').trim();
+    if (!cleanNew) throw new Error('Nama Sub Satuan Kerja wajib diisi!');
+    target.subSatkers = Array.isArray(target.subSatkers) ? target.subSatkers : [];
+    const subIdx = target.subSatkers.findIndex(sub => sub === oldSubNama);
+    if (subIdx === -1) throw new Error('Sub Satuan Kerja tidak ditemukan!');
+    if (target.subSatkers.some((sub, i) => i !== subIdx && normalizeCompareText(sub) === normalizeCompareText(cleanNew))) {
+      throw new Error(`Sub Satuan Kerja "${cleanNew}" sudah terdaftar di dalam ${target.nama}!`);
+    }
+
+    target.subSatkers[subIdx] = cleanNew;
+
+    // Cascade Rename: perbarui seluruh Kegiatan DPPK yang memakai Sub Satuan Kerja lama
+    if (oldSubNama !== cleanNew) {
+      this.state.kegiatans.forEach(keg => {
+        if (keg.satker === target.nama && keg.subSatker === oldSubNama) {
+          const prevKeg = { ...keg };
+          keg.subSatker = cleanNew;
+          this.markKegiatanUpserted(keg, prevKeg);
+        }
+      });
+    }
+
+    this.persistSatkerChange();
+    return cleanNew;
+  }
+
+  deleteSubSatker(satkerId, subNama) {
+    const list = this.state.master.satkerList || [];
+    const target = list.find(s => s.id === satkerId);
+    if (!target) return;
+    target.subSatkers = Array.isArray(target.subSatkers) ? target.subSatkers : [];
+    if (target.subSatkers.length <= 1) {
+      throw new Error(`Satuan Kerja "${target.nama}" minimal harus memiliki 1 Sub Satuan Kerja!`);
+    }
+    const usedCount = this.countKegiatansBySubSatker(target.nama, subNama);
+    if (usedCount > 0) {
+      throw new Error(`Sub Satuan Kerja "${subNama}" tidak dapat dihapus karena masih digunakan oleh ${usedCount} Kegiatan di DPPK!`);
+    }
+    target.subSatkers = target.subSatkers.filter(sub => sub !== subNama);
+    this.persistSatkerChange();
   }
 
   getKatalogList() {
@@ -1992,6 +2233,8 @@ class Store {
     // Seluruh data Program, Kegiatan, dan RAB sudah ditulis lengkap ke sheet DPPK & sheet RAB.
     const cleanStateForMaster = {
       master: {
+        satkerList: this.getSatkerList(),
+        satkerUpdatedAt: this.state.master?.satkerUpdatedAt || 0,
         users: this.getUsers(),
         usersUpdatedAt: this.state.master?.usersUpdatedAt || Date.now(),
         inputDeadline: this.getInputDeadlineConfig(),

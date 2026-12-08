@@ -13,7 +13,7 @@
  *   - Kolom: TANGGAL | PROGRAM & KEGIATAN | ANGGARAN | PIC & UNIT | WILAYAH KERJA | AKSI (Detail)
  */
 
-import { store } from '../state/store.js?v=202729';
+import { store } from '../state/store.js?v=202730';
 import {
   BULAN_INDO,
   BULAN_PENDEK,
@@ -22,8 +22,8 @@ import {
   formatDateIndo,
   getHijriDateParts,
   escapeHtml
-} from '../utils/formatters.js?v=202729';
-import { openModal } from '../components/modal.js?v=202729';
+} from '../utils/formatters.js?v=202730';
+import { openModal } from '../components/modal.js?v=202730';
 
 let kalenderState = store.getUiState('kalenderState', {
   userChangedPeriod: false,
@@ -153,7 +153,17 @@ export function renderKalenderView(container, navigateToTab) {
   store.saveUiState('kalenderState', kalenderState);
 
   const satkerList = store.getSatkerList(kalenderState.kepengurusan);
-  const subSatkerOptions = store.getSubSatkerList(kalenderState.satker, kalenderState.kepengurusan);
+  if (kalenderState.satker && !satkerList.some(s => s.nama === kalenderState.satker)) {
+    kalenderState.satker = '';
+    kalenderState.subSatker = '';
+  }
+  const subSatkerOptions = kalenderState.satker
+    ? store.getSubSatkerList(kalenderState.satker, kalenderState.kepengurusan)
+    : [];
+  if (!kalenderState.satker || (kalenderState.subSatker && !subSatkerOptions.includes(kalenderState.subSatker))) {
+    kalenderState.subSatker = '';
+  }
+  store.saveUiState('kalenderState', kalenderState);
   const occurrencesByDate = buildFilteredOccurrences();
 
   const yearStr = String(kalenderState.year);
@@ -233,14 +243,21 @@ export function renderKalenderView(container, navigateToTab) {
           </select>
         </div>
 
-        <!-- Semua Sub Satuan Kerja -->
+        <!-- Sub Satuan Kerja (Child dari Satuan Kerja — Strict Parent-Child) -->
         <div class="filter-input-wrap">
           <span class="filter-input-icon">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
           </span>
-          <select id="kal-filter-subsatker" class="form-control">
-            <option value="">Semua Sub Satuan Kerja</option>
-            ${subSatkerOptions.map(sub => `<option value="${escapeHtml(sub)}" ${kalenderState.subSatker === sub ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}
+          <select
+            id="kal-filter-subsatker"
+            class="form-control"
+            ${!kalenderState.satker ? 'disabled title="Pilih Satuan Kerja terlebih dahulu"' : ''}
+          >
+            ${!kalenderState.satker
+              ? `<option value="">Pilih Satuan Kerja dahulu...</option>`
+              : `<option value="">Semua Sub Satuan Kerja (${subSatkerOptions.length})</option>
+                 ${subSatkerOptions.map(sub => `<option value="${escapeHtml(sub)}" ${kalenderState.subSatker === sub ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}`
+            }
           </select>
         </div>
 

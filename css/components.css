@@ -1889,9 +1889,16 @@ body.role-reader #btn-add-kegiatan,
 body.role-reader #btn-top-add-rab,
 body.role-reader #btn-detail-add-rab,
 body.role-reader #btn-add-user,
+body.role-reader #btn-add-satker,
+body.role-reader #btn-add-katalog-item,
 body.role-reader #btn-save-sync-config,
 body.role-reader #btn-test-push,
 body.role-reader #btn-reset-seed,
+body.role-reader [data-edit-satker],
+body.role-reader [data-del-satker],
+body.role-reader [data-add-subsatker],
+body.role-reader [data-edit-subsatker],
+body.role-reader [data-del-subsatker],
 body.role-reader [data-add-keg-for-prog],
 body.role-reader [data-edit-prog],
 body.role-reader [data-del-prog],
@@ -2109,4 +2116,66 @@ body.dark-mode .confirm-target-box {
 @keyframes slideUp {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* Editable Sub Satker Chips (Master Data) */
+.subsatker-chip-editable {
+  background: #ffffff !important;
+  border-color: var(--slate-200) !important;
+  color: var(--slate-800) !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 6px;
+}
+
+.subsatker-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 5px;
+  background: var(--slate-100);
+  color: var(--slate-600);
+  cursor: pointer;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+
+.subsatker-chip-btn:hover {
+  background: var(--primary-100);
+  color: var(--primary-700);
+}
+
+.subsatker-chip-btn.is-danger:hover {
+  background: #ffe4e6;
+  color: #be123c;
+}
+
+/* Parent-Child Filter: Disabled Sub Satuan Kerja Dropdown */
+.filter-input-wrap select:disabled {
+  background-color: var(--slate-100);
+  color: var(--slate-400);
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
+body.dark-mode .subsatker-chip-editable {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+body.dark-mode .subsatker-chip-btn {
+  background: #0f172a;
+  color: #94a3b8;
+}
+
+body.dark-mode .filter-input-wrap select:disabled {
+  background-color: #0f172a;
+  color: #64748b;
 }

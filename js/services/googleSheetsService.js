@@ -10,9 +10,9 @@
  * langsung di Google Spreadsheet terbaca 100% ke dalam aplikasi.
  */
 
-import { store } from '../state/store.js?v=202729';
-import { INITIAL_SEED_DATA } from '../config/constants.js?v=202729';
-import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202729';
+import { store } from '../state/store.js?v=202730';
+import { INITIAL_SEED_DATA } from '../config/constants.js?v=202730';
+import { parseSheetDateStringToList, generateId } from '../utils/formatters.js?v=202730';
 
 /**
  * Mengambil state terbaru dari Google Sheets (tanpa langsung menimpa store)
@@ -374,8 +374,12 @@ function buildDeterministicId(prefix, rawKey, usedSet) {
 export function reconstructStateFromSheetRows(dppkRows = [], rabRows = [], cloudMasterData = null) {
   const baseMaster = JSON.parse(JSON.stringify(INITIAL_SEED_DATA.master));
 
-  // Pertahankan daftar Users, Batas Waktu Input, Katalog Custom Ops & metadata dari sheet MASTER jika tersedia
+  // Pertahankan daftar Satker, Users, Batas Waktu Input, Katalog Custom Ops & metadata dari sheet MASTER jika tersedia
   if (cloudMasterData && cloudMasterData.master) {
+    if (Array.isArray(cloudMasterData.master.satkerList) && cloudMasterData.master.satkerList.length > 0) {
+      baseMaster.satkerList = cloudMasterData.master.satkerList;
+      baseMaster.satkerUpdatedAt = Number(cloudMasterData.master.satkerUpdatedAt) || 0;
+    }
     if (Array.isArray(cloudMasterData.master.users) && cloudMasterData.master.users.length > 0) {
       baseMaster.users = cloudMasterData.master.users;
       baseMaster.usersUpdatedAt = cloudMasterData.master.usersUpdatedAt || 0;

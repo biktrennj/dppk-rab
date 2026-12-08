@@ -18,6 +18,7 @@ export const APP_CONFIG = {
     authSession: 'perencanaan2027_auth_session_v1',
     users: 'perencanaan2027_users_v1',
     katalog: 'perencanaan2027_katalog_v1',
+    satkerList: 'perencanaan2027_satker_v1',
     inputDeadline: 'perencanaan2027_input_deadline_v1',
     dirtyTracker: 'perencanaan2027_dirty_tracker_v1'
   }
