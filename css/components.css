@@ -815,6 +815,7 @@ textarea.form-control {
 .modal-sm { max-width: 460px; }
 .modal-md { max-width: 680px; }
 .modal-lg { max-width: 860px; }
+.modal-xl { max-width: 1080px; }
 
 .modal-header {
   padding: 18px 22px;
@@ -2178,4 +2179,96 @@ body.dark-mode .subsatker-chip-btn {
 body.dark-mode .filter-input-wrap select:disabled {
   background-color: #0f172a;
   color: #64748b;
+}
+
+/* Double-Click Detail Rows (Menu DPPK) & Detail Modal Summary */
+tr[data-dblclick-keg],
+tr[data-dblclick-prog],
+tr[data-modal-open-keg] {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+tr[data-dblclick-keg]:hover td,
+tr[data-modal-open-keg]:hover td {
+  background-color: #f0fdf4;
+}
+
+tr[data-dblclick-prog]:hover td {
+  background-color: #eef2ff;
+}
+
+.detail-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.detail-summary-card {
+  background: var(--slate-50);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.detail-summary-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.detail-summary-value {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--slate-900);
+}
+
+.detail-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .detail-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+body.dark-mode tr[data-dblclick-keg]:hover td,
+body.dark-mode tr[data-modal-open-keg]:hover td {
+  background-color: rgba(16, 185, 129, 0.12);
+}
+
+body.dark-mode tr[data-dblclick-prog]:hover td {
+  background-color: rgba(99, 102, 241, 0.16);
+}
+
+body.dark-mode .detail-summary-card {
+  background: #0f172a;
+  border-color: #334155;
+}
+
+body.dark-mode .detail-summary-value {
+  color: #f8fafc;
+}
+
+body.dark-mode .detail-readonly-banner {
+  background: rgba(30, 64, 175, 0.22);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #bfdbfe;
 }

@@ -4,7 +4,7 @@
  * 2. openConfirmModal(...) -> Modal Konfirmasi Modern (Pengganti window.confirm bawaan browser)
  */
 
-export function openModal({ title, subtitle = '', size = 'md', contentHtml, onMount, onConfirm, confirmText = 'Simpan', cancelText = 'Batal', hideFooter = false }) {
+export function openModal({ title, subtitle = '', size = 'md', contentHtml, onMount, onConfirm, confirmText = 'Simpan', cancelText = 'Batal', hideFooter = false, hideConfirm = false }) {
   closeModal();
 
   const overlay = document.createElement('div');
@@ -26,7 +26,7 @@ export function openModal({ title, subtitle = '', size = 'md', contentHtml, onMo
       ${hideFooter ? '' : `
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-close-modal>${cancelText}</button>
-          <button type="button" class="btn btn-primary" id="modal-confirm-btn">${confirmText}</button>
+          ${hideConfirm ? '' : `<button type="button" class="btn btn-primary" id="modal-confirm-btn">${confirmText}</button>`}
         </div>
       `}
     </div>

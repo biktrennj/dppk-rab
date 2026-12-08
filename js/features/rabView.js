@@ -8,12 +8,12 @@
  * sehingga klik "N Item RAB" di DPPK tetap berada di menu Data DPPK dan tombol Back kembali ke Tabel Utama DPPK.
  */
 
-import { store } from '../state/store.js?v=202730';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202730';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202730';
-import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202730';
-import { showToast } from '../components/toast.js?v=202730';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202730';
+import { store } from '../state/store.js?v=202731';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202731';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202731';
+import { openKatalogPickerModal } from '../components/katalogPickerModal.js?v=202731';
+import { showToast } from '../components/toast.js?v=202731';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202731';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -909,73 +909,22 @@ function findKegiatanByIdentifier(kegiatans, identifier) {
   );
 }
 
-export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { onBackToDppk, onSelectKegiatan, onRefreshView }) {
-  const kegiatans = store.state.kegiatans;
-  if (kegiatans.length === 0) {
-    mountEl.innerHTML = `
-      <div class="surface-card">
-        <div class="card-body text-center" style="padding:42px;">
-          Belum ada Kegiatan di DPPK. Tambahkan Program &amp; Kegiatan terlebih dahulu.
-        </div>
-      </div>
-    `;
-    return;
-  }
-
-  const keg = findKegiatanByIdentifier(kegiatans, selectedKegiatanId) || kegiatans[0];
+/**
+ * Builder bersama untuk konten Detail Kegiatan & Rincian RAB (Metadata + Rekap Setahun + Kartu Per Waktu).
+ * Digunakan bersama oleh:
+ * 1. Halaman Detail Item RAB (readOnly = false)
+ * 2. Popup Detail Klik 2 Kali di menu DPPK (readOnly = true, 100% identik tanpa kontrol edit/hapus/tambah RAB)
+ */
+function buildKegiatanDetailBodyHtml(keg, { readOnly = false, cardHeaderHtml = '' } = {}) {
   const prog = store.state.programs.find(p => p.id === keg.programId);
   const items = store.getRabItemsByKegiatan(keg.id);
   const totalSetahunKegiatan = items.reduce((sum, item) => sum + item.totalSetahun, 0);
   const sortedDates = [...(keg.tanggalList || [])].sort();
+  const rekapColCount = readOnly ? 7 : 8;
 
-  const dlStatus = store.getInputDeadlineStatus();
-  const deadlineBannerHtml = dlStatus.isActive ? `
-    <div class="deadline-banner-alert ${dlStatus.isLocked ? 'is-locked' : 'is-open'}">
-      <div style="display:flex; align-items:center; gap:10px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-          ${dlStatus.isLocked
-            ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
-            : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
-          }
-        </svg>
-        <div>
-          <div style="font-weight:800;">${escapeHtml(dlStatus.label)}</div>
-          ${dlStatus.config?.note ? `<div style="font-size:11.5px; opacity:0.9; margin-top:1px;">${escapeHtml(dlStatus.config.note)}</div>` : ''}
-        </div>
-      </div>
-    </div>
-  ` : '';
-
-  mountEl.innerHTML = `
-    ${deadlineBannerHtml}
-    <div style="margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-      <button type="button" class="btn btn-secondary btn-sm" id="btn-back-to-dppk-table" style="font-weight:700;">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-        <span>Kembali ke Tabel Data DPPK</span>
-      </button>
-      <div class="text-xs text-muted">
-        Data DPPK &rsaquo; Detail Rincian RAB &amp; Waktu Pelaksanaan Kegiatan
-      </div>
-    </div>
-
+  return `
     <div class="surface-card">
-      <div class="card-header" style="background:var(--slate-50);">
-        <div>
-          <div class="text-xs text-muted">Data DPPK &rsaquo; <strong>Detail Rincian Belanja &amp; Waktu Pelaksanaan</strong></div>
-          <h3 class="card-title" style="margin-top:2px;">${escapeHtml(keg.nama)}</h3>
-        </div>
-
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <label class="text-xs font-bold">Pilih Kegiatan:</label>
-          <select id="rab-detail-kegiatan-switcher" class="form-control form-control-sm" style="max-width:360px; font-weight:600;">
-            ${kegiatans.map(k => `
-              <option value="${k.id}" ${k.id === keg.id ? 'selected' : ''}>
-                ${escapeHtml(k.nama)} (${(k.tanggalList || []).length} Jadwal)
-              </option>
-            `).join('')}
-          </select>
-        </div>
-      </div>
+      ${cardHeaderHtml}
 
       <!-- TABEL METADATA KEGIATAN -->
       <div class="table-responsive">
@@ -1001,12 +950,15 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
               <th>Waktu Pelaksanaan</th>
               <td>
                 <div style="display:flex; flex-direction:column; gap:4px;">
-                  ${sortedDates.map(d => `
-                    <div style="color:#2563eb; font-weight:600; font-size:12.5px; display:flex; align-items:center; gap:6px;">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                      <span>${formatDateIndo(d, false)}</span>
-                    </div>
-                  `).join('')}
+                  ${sortedDates.length === 0
+                    ? `<span class="text-xs text-muted">Belum ada jadwal pelaksanaan.</span>`
+                    : sortedDates.map(d => `
+                      <div style="color:#2563eb; font-weight:600; font-size:12.5px; display:flex; align-items:center; gap:6px;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        <span>${formatDateIndo(d, false)}</span>
+                      </div>
+                    `).join('')
+                  }
                 </div>
               </td>
             </tr>
@@ -1014,13 +966,17 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
         </table>
       </div>
 
-      <!-- TOMBOL + RINCIAN BELANJA & TABEL REKAP SETAHUN -->
+      <!-- HEADER REKAP SETAHUN (& TOMBOL + RINCIAN BELANJA JIKA BUKAN READ-ONLY) -->
       <div style="padding:14px 20px; border-top:1px solid var(--border-color); border-bottom:1px solid var(--border-color); background:var(--slate-50); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px;">
-          <button type="button" class="btn btn-primary btn-sm" id="btn-detail-add-rab">
-            + RINCIAN BELANJA
-          </button>
-          <span class="text-xs text-muted">Rekapitulasi Belanja Setahun (${sortedDates.length} Waktu Pelaksanaan)</span>
+          ${readOnly ? '' : `
+            <button type="button" class="btn btn-primary btn-sm" id="btn-detail-add-rab">
+              + RINCIAN BELANJA
+            </button>
+          `}
+          <span class="text-xs ${readOnly ? 'font-bold' : 'text-muted'}" ${readOnly ? 'style="color:var(--slate-700); text-transform:uppercase; letter-spacing:0.03em;"' : ''}>
+            Rekapitulasi Belanja Setahun (${sortedDates.length} Waktu Pelaksanaan)
+          </span>
         </div>
         <span class="badge badge-emerald">${items.length} Item Belanja</span>
       </div>
@@ -1036,14 +992,17 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
               <th style="width:120px;" class="text-center">SATUAN</th>
               <th style="width:160px;" class="text-right">BIAYA SATUAN</th>
               <th style="width:175px;" class="text-right">TOTAL SETAHUN</th>
-              <th style="width:125px;" class="text-center">AKSI</th>
+              ${readOnly ? '' : `<th style="width:125px;" class="text-center">AKSI</th>`}
             </tr>
           </thead>
           <tbody>
             ${items.length === 0 ? `
               <tr>
-                <td colspan="8" class="text-center" style="padding:32px; color:var(--text-muted);">
-                  Belum ada rincian belanja untuk kegiatan ini. Klik tombol <strong>+ RINCIAN BELANJA</strong> di atas.
+                <td colspan="${rekapColCount}" class="text-center" style="padding:32px; color:var(--text-muted);">
+                  ${readOnly
+                    ? 'Belum ada rincian belanja untuk kegiatan ini.'
+                    : 'Belum ada rincian belanja untuk kegiatan ini. Klik tombol <strong>+ RINCIAN BELANJA</strong> di atas.'
+                  }
                 </td>
               </tr>
             ` : items.map((item, idx) => `
@@ -1060,12 +1019,14 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
                 <td class="text-center">${escapeHtml(item.kuantitasKet)}</td>
                 <td class="text-right font-mono">${formatRupiah(item.hargaSatuan)}</td>
                 <td class="text-right font-mono font-bold" style="color:var(--primary-700);">${formatRupiah(item.totalSetahun)}</td>
-                <td class="text-center">
-                  <div style="display:flex; gap:5px; justify-content:center;">
-                    <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${item.id}">Edit</button>
-                    <button type="button" class="btn btn-ghost-danger btn-xs" data-del-rab="${item.id}">&times;</button>
-                  </div>
-                </td>
+                ${readOnly ? '' : `
+                  <td class="text-center">
+                    <div style="display:flex; gap:5px; justify-content:center;">
+                      <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${item.id}">Edit</button>
+                      <button type="button" class="btn btn-ghost-danger btn-xs" data-del-rab="${item.id}">&times;</button>
+                    </div>
+                  </td>
+                `}
               </tr>
             `).join('')}
           </tbody>
@@ -1073,7 +1034,7 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
             <tr style="background:var(--slate-100); font-weight:800;">
               <td colspan="6" class="text-right">TOTAL SETAHUN</td>
               <td class="text-right font-mono" style="color:var(--primary-800); font-size:14.5px;">${formatRupiah(totalSetahunKegiatan)}</td>
-              <td></td>
+              ${readOnly ? '' : `<td></td>`}
             </tr>
           </tfoot>
         </table>
@@ -1089,7 +1050,13 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
       </div>
 
       <div class="per-waktu-timeline">
-        ${sortedDates.map((dateIso, dateIdx) => {
+        ${sortedDates.length === 0 ? `
+          <div class="surface-card">
+            <div class="card-body text-center text-muted" style="padding:24px; font-size:13px;">
+              Belum ada tanggal pelaksanaan yang ditentukan untuk kegiatan ini.
+            </div>
+          </div>
+        ` : sortedDates.map((dateIso, dateIdx) => {
           const activeItemsForDate = items
             .map(item => {
               const alloc = item.dateAllocations.find(a => a.date === dateIso);
@@ -1125,13 +1092,13 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
                         <th style="width:120px;" class="text-center">SATUAN</th>
                         <th style="width:160px;" class="text-right">BIAYA SATUAN</th>
                         <th style="width:170px;" class="text-right">TOTAL</th>
-                        <th style="width:110px;" class="text-center">AKSI</th>
+                        ${readOnly ? '' : `<th style="width:110px;" class="text-center">AKSI</th>`}
                       </tr>
                     </thead>
                     <tbody>
                       ${activeItemsForDate.length === 0 ? `
                         <tr>
-                          <td colspan="8" class="text-center" style="padding:18px; color:var(--text-muted); font-size:12.5px;">
+                          <td colspan="${rekapColCount}" class="text-center" style="padding:18px; color:var(--text-muted); font-size:12.5px;">
                             Belum ada item belanja pada tanggal ini.
                           </td>
                         </tr>
@@ -1144,18 +1111,20 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
                           <td class="text-center">${escapeHtml(it.kuantitasKet)}</td>
                           <td class="text-right font-mono">${formatRupiah(it.hargaSatuan)}</td>
                           <td class="text-right font-mono font-bold">${formatRupiah(it.dateSubtotal)}</td>
-                          <td class="text-center">
-                            <div style="display:flex; gap:4px; justify-content:center;">
-                              <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${it.id}">Ubah</button>
-                              <button
-                                type="button"
-                                class="btn btn-ghost-danger btn-xs"
-                                data-uncheck-date-rab="${it.id}"
-                                data-date-iso="${dateIso}"
-                                title="Hapus dari tanggal ini"
-                              >&times;</button>
-                            </div>
-                          </td>
+                          ${readOnly ? '' : `
+                            <td class="text-center">
+                              <div style="display:flex; gap:4px; justify-content:center;">
+                                <button type="button" class="btn btn-secondary btn-xs" data-edit-rab="${it.id}">Ubah</button>
+                                <button
+                                  type="button"
+                                  class="btn btn-ghost-danger btn-xs"
+                                  data-uncheck-date-rab="${it.id}"
+                                  data-date-iso="${dateIso}"
+                                  title="Hapus dari tanggal ini"
+                                >&times;</button>
+                              </div>
+                            </td>
+                          `}
                         </tr>
                       `).join('')}
                     </tbody>
@@ -1163,7 +1132,7 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
                       <tr style="background:var(--slate-100); font-weight:800;">
                         <td colspan="6" class="text-right">TOTAL</td>
                         <td class="text-right font-mono" style="color:var(--slate-900);">${formatRupiah(totalForDate)}</td>
-                        <td></td>
+                        ${readOnly ? '' : `<td></td>`}
                       </tr>
                     </tfoot>
                   </table>
@@ -1174,6 +1143,119 @@ export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { o
         }).join('')}
       </div>
     </div>
+  `;
+}
+
+/**
+ * Popup Detail Kegiatan & Rincian RAB (Read-Only) saat klik 2 kali baris Kegiatan di menu DPPK.
+ * Tampilan 100% identik dengan halaman klik 'X Item RAB', tanpa tombol tambah/edit/hapus RAB.
+ */
+export function openKegiatanDetailModal(kegiatanId, { onBackToProgram = null } = {}) {
+  const keg = findKegiatanByIdentifier(store.state.kegiatans, kegiatanId);
+  if (!keg) {
+    showToast('Data kegiatan tidak ditemukan.', 'error');
+    return;
+  }
+
+  const bodyHtml = buildKegiatanDetailBodyHtml(keg, { readOnly: true });
+  const topBarHtml = onBackToProgram
+    ? `
+      <div class="detail-readonly-banner">
+        <span>Mode Lihat Detail (Read-Only) &mdash; Rincian RAB tidak dapat diubah dari popup ini.</span>
+        <button type="button" class="btn btn-secondary btn-xs" id="btn-keg-detail-back-prog">
+          &larr; Kembali ke Detail Program
+        </button>
+      </div>
+    `
+    : `
+      <div class="detail-readonly-banner">
+        <span>Mode Lihat Detail (Read-Only) &mdash; Rincian RAB tidak dapat diubah dari popup ini.</span>
+      </div>
+    `;
+
+  openModal({
+    title: escapeHtml(keg.nama),
+    subtitle: 'Data DPPK &rsaquo; Detail Rincian Belanja &amp; Waktu Pelaksanaan',
+    size: 'xl',
+    hideConfirm: true,
+    cancelText: 'Tutup',
+    contentHtml: `${topBarHtml}${bodyHtml}`,
+    onMount: (overlay) => {
+      if (typeof onBackToProgram === 'function') {
+        overlay.querySelector('#btn-keg-detail-back-prog')?.addEventListener('click', () => {
+          onBackToProgram();
+        });
+      }
+    }
+  });
+}
+
+export function renderDppkKegiatanDetailSection(mountEl, selectedKegiatanId, { onBackToDppk, onSelectKegiatan, onRefreshView }) {
+  const kegiatans = store.state.kegiatans;
+  if (kegiatans.length === 0) {
+    mountEl.innerHTML = `
+      <div class="surface-card">
+        <div class="card-body text-center" style="padding:42px;">
+          Belum ada Kegiatan di DPPK. Tambahkan Program &amp; Kegiatan terlebih dahulu.
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const keg = findKegiatanByIdentifier(kegiatans, selectedKegiatanId) || kegiatans[0];
+
+  const dlStatus = store.getInputDeadlineStatus();
+  const deadlineBannerHtml = dlStatus.isActive ? `
+    <div class="deadline-banner-alert ${dlStatus.isLocked ? 'is-locked' : 'is-open'}">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          ${dlStatus.isLocked
+            ? `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
+            : `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
+          }
+        </svg>
+        <div>
+          <div style="font-weight:800;">${escapeHtml(dlStatus.label)}</div>
+          ${dlStatus.config?.note ? `<div style="font-size:11.5px; opacity:0.9; margin-top:1px;">${escapeHtml(dlStatus.config.note)}</div>` : ''}
+        </div>
+      </div>
+    </div>
+  ` : '';
+
+  const cardHeaderHtml = `
+    <div class="card-header" style="background:var(--slate-50);">
+      <div>
+        <div class="text-xs text-muted">Data DPPK &rsaquo; <strong>Detail Rincian Belanja &amp; Waktu Pelaksanaan</strong></div>
+        <h3 class="card-title" style="margin-top:2px;">${escapeHtml(keg.nama)}</h3>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <label class="text-xs font-bold">Pilih Kegiatan:</label>
+        <select id="rab-detail-kegiatan-switcher" class="form-control form-control-sm" style="max-width:360px; font-weight:600;">
+          ${kegiatans.map(k => `
+            <option value="${k.id}" ${k.id === keg.id ? 'selected' : ''}>
+              ${escapeHtml(k.nama)} (${(k.tanggalList || []).length} Jadwal)
+            </option>
+          `).join('')}
+        </select>
+      </div>
+    </div>
+  `;
+
+  mountEl.innerHTML = `
+    ${deadlineBannerHtml}
+    <div style="margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-back-to-dppk-table" style="font-weight:700;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        <span>Kembali ke Tabel Data DPPK</span>
+      </button>
+      <div class="text-xs text-muted">
+        Data DPPK &rsaquo; Detail Rincian RAB &amp; Waktu Pelaksanaan Kegiatan
+      </div>
+    </div>
+
+    ${buildKegiatanDetailBodyHtml(keg, { readOnly: false, cardHeaderHtml })}
   `;
 
   const triggerRefresh = () => {

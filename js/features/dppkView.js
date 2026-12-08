@@ -11,13 +11,13 @@
  *    dan 3 Kartu Shape KPI (Total Program, Total Kegiatan, Total Anggaran).
  */
 
-import { store } from '../state/store.js?v=202730';
-import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202730';
-import { openModal, openConfirmModal } from '../components/modal.js?v=202730';
-import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202730';
-import { showToast } from '../components/toast.js?v=202730';
-import { downloadCsvFile } from '../services/googleSheetsService.js?v=202730';
-import { renderDppkKegiatanDetailSection } from './rabView.js?v=202730';
+import { store } from '../state/store.js?v=202731';
+import { formatRupiah, formatNumber, formatDateIndo, escapeHtml } from '../utils/formatters.js?v=202731';
+import { openModal, openConfirmModal } from '../components/modal.js?v=202731';
+import { createMultiDatePickerWidget } from '../components/datePicker.js?v=202731';
+import { showToast } from '../components/toast.js?v=202731';
+import { downloadCsvFile } from '../services/googleSheetsService.js?v=202731';
+import { renderDppkKegiatanDetailSection, openKegiatanDetailModal } from './rabView.js?v=202731';
 
 const BULAN_OPTIONS = [
   { value: '01', label: 'Januari' },
@@ -402,7 +402,7 @@ export function renderDppkView(container, navigateToTab, options = {}) {
         <div class="card-header">
           <div>
             <h3 class="card-title">1. Tabel DPPK (Dokumen Perencanaan Program dan Kegiatan)</h3>
-            <p class="card-subtitle">Kolom Anggaran terhitung otomatis dari rincian RAB. Klik "+ Tambah Kegiatan Baru" untuk memilih jadwal multi-tanggal.</p>
+            <p class="card-subtitle">Kolom Anggaran terhitung otomatis dari rincian RAB. Klik 2 kali pada baris Program atau Kegiatan untuk melihat detail.</p>
           </div>
         </div>
 
@@ -442,7 +442,7 @@ export function renderDppkView(container, navigateToTab, options = {}) {
         <div class="card-header">
           <div>
             <h3 class="card-title">2. Tabel Program (Rekapitulasi Per Program DPPK)</h3>
-            <p class="card-subtitle">Menampilkan ringkasan setiap Program beserta jumlah Sub Satuan Kerja pelaksana, jumlah Kegiatan, dan total Anggaran RAB.</p>
+            <p class="card-subtitle">Menampilkan ringkasan setiap Program beserta jumlah Sub Satuan Kerja, jumlah Kegiatan, dan total Anggaran RAB. Klik 2 kali baris Program untuk melihat daftar kegiatannya.</p>
           </div>
         </div>
 
@@ -672,6 +672,23 @@ export function renderDppkView(container, navigateToTab, options = {}) {
       navigateToTab('dppk', { detailKegiatanId: kegId });
     });
   });
+
+  // Fitur Detail Klik 2 Kali (Double-Click) pada Baris Kegiatan & Baris Program
+  container.querySelectorAll('tr[data-dblclick-keg]').forEach(row => {
+    row.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button, a, input, select')) return;
+      const kegId = row.getAttribute('data-dblclick-keg');
+      if (kegId) openKegiatanDetailModal(kegId);
+    });
+  });
+
+  container.querySelectorAll('tr[data-dblclick-prog]').forEach(row => {
+    row.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button, a, input, select')) return;
+      const progId = row.getAttribute('data-dblclick-prog');
+      if (progId) openProgramDetailModal(progId);
+    });
+  });
 }
 
 function renderTabelProgramRowsHtml(programEntries) {
@@ -688,7 +705,7 @@ function renderTabelProgramRowsHtml(programEntries) {
   return programEntries.map(({ prog, kegiatans, progAnggaran }, idx) => {
     const uniqueSubSatkers = [...new Set(kegiatans.map(k => k.subSatker).filter(Boolean))];
     return `
-      <tr>
+      <tr data-dblclick-prog="${prog.id}" title="Klik 2 kali untuk melihat detail Program &amp; daftar kegiatannya">
         <td class="text-center font-mono font-bold">${idx + 1}</td>
         <td>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
@@ -726,7 +743,7 @@ function renderDppkRowsHtml(programEntries, hasAnyIndikator = false, hasAnySasar
 
     // Baris Header Program (Persis struktur Sheet DPPK Baris 2: Program berlaku lintas Satker/Sub Satker)
     htmlRows.push(`
-      <tr class="program-header-row">
+      <tr class="program-header-row" data-dblclick-prog="${prog.id}" title="Klik 2 kali untuk melihat detail Program &amp; daftar kegiatannya">
         <td class="text-center font-mono">${idx + 1}</td>
         <td colspan="2" class="text-xs" style="color:var(--primary-800); font-weight:600;">
           ${uniqueSubSatkers.length > 0
@@ -759,7 +776,7 @@ function renderDppkRowsHtml(programEntries, hasAnyIndikator = false, hasAnySasar
       const kep = store.getKepengurusanBySatker(keg.satker);
 
       htmlRows.push(`
-        <tr>
+        <tr data-dblclick-keg="${keg.id}" title="Klik 2 kali untuk melihat detail Kegiatan &amp; rincian RAB">
           <td class="text-center text-muted font-mono text-xs">${escapeHtml(keg.kode)}</td>
           <td>
             <div>${escapeHtml(keg.satker)}</div>
@@ -905,6 +922,185 @@ function openProgramModal(existingProg = null, onSaved) {
 
       if (onSaved) onSaved();
       return true;
+    }
+  });
+}
+
+/**
+ * Popup Detail Program & Daftar Kegiatannya (saat klik 2 kali baris Program di menu DPPK)
+ */
+function openProgramDetailModal(progId) {
+  const prog = store.state.programs.find(p => p.id === progId);
+  if (!prog) {
+    showToast('Data program tidak ditemukan.', 'error');
+    return;
+  }
+
+  const allProgKegs = store.state.kegiatans.filter(k => k.programId === prog.id);
+  const totalAnggaranProg = allProgKegs.reduce((sum, k) => sum + store.getAnggaranKegiatan(k.id), 0);
+  const uniqueSubSatkers = [...new Set(allProgKegs.map(k => k.subSatker).filter(Boolean))];
+  const hasActiveFilter = Boolean(
+    filterState.search.trim() ||
+    filterState.satker ||
+    filterState.subSatker ||
+    filterState.kepengurusan ||
+    filterState.bulan ||
+    filterState.anggaran
+  );
+
+  const subSatkerChipsHtml = uniqueSubSatkers.length > 0
+    ? `
+      <div style="margin-bottom:16px;">
+        <div class="text-xs font-bold" style="color:var(--slate-600); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">
+          Sub Satuan Kerja Pelaksana (${uniqueSubSatkers.length})
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          ${uniqueSubSatkers.map(sub => `<span class="badge badge-indigo" style="font-size:11.5px; padding:4px 9px;">${escapeHtml(sub)}</span>`).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  const rowsHtml = allProgKegs.length === 0
+    ? `
+      <tr>
+        <td colspan="7" class="text-center" style="padding:32px; color:var(--text-muted);">
+          Belum ada kegiatan di bawah Program ini.
+        </td>
+      </tr>
+    `
+    : allProgKegs.map((keg) => {
+      const anggaranKeg = store.getAnggaranKegiatan(keg.id);
+      const rabCount = store.getRabItemsByKegiatan(keg.id).length;
+      const dates = keg.tanggalList || [];
+      const kep = store.getKepengurusanBySatker(keg.satker);
+      const indikatorTrim = String(keg.indikator || '').trim();
+      const sasaranTrim = String(keg.sasaran || '').trim();
+
+      return `
+        <tr data-modal-open-keg="${keg.id}" title="Klik 2 kali untuk melihat detail Kegiatan &amp; rincian RAB">
+          <td class="text-center font-mono text-xs text-muted">${escapeHtml(keg.kode)}</td>
+          <td>
+            <div style="font-weight:600; font-size:12.5px;">${escapeHtml(keg.satker)}</div>
+            <div class="text-xs text-muted" style="margin-top:2px;">${escapeHtml(keg.subSatker)}</div>
+            ${kep ? `<span class="badge ${kep === 'Putra' ? 'badge-indigo' : 'badge-emerald'}" style="margin-top:3px; font-size:10px;">${escapeHtml(kep)}</span>` : ''}
+          </td>
+          <td>
+            <div class="font-bold" style="color:var(--slate-900);">${escapeHtml(keg.nama)}</div>
+            ${indikatorTrim ? `<div class="text-xs text-muted" style="margin-top:3px;"><strong>Indikator:</strong> ${escapeHtml(indikatorTrim)}</div>` : ''}
+            ${sasaranTrim ? `<div class="text-xs text-muted" style="margin-top:2px;"><strong>Sasaran:</strong> ${escapeHtml(sasaranTrim)}</div>` : ''}
+          </td>
+          <td>
+            <div style="margin-bottom:4px;">
+              <span class="badge badge-indigo">${dates.length} Waktu</span>
+            </div>
+            <div class="date-chip-list">
+              ${dates.slice(0, 3).map(d => `<span class="date-chip">${formatDateIndo(d, true)}</span>`).join('')}
+              ${dates.length > 3 ? `<span class="badge badge-slate">+${dates.length - 3}</span>` : ''}
+            </div>
+          </td>
+          <td class="text-center">
+            <span class="badge ${rabCount > 0 ? 'badge-emerald' : 'badge-slate'}">${formatNumber(rabCount)} Item</span>
+          </td>
+          <td class="text-right font-mono font-bold" style="color:${anggaranKeg > 0 ? 'var(--primary-700)' : 'var(--slate-500)'};">
+            ${formatRupiah(anggaranKeg)}
+          </td>
+          <td class="text-center">
+            <button type="button" class="btn btn-secondary btn-xs" data-btn-view-keg-detail="${keg.id}" title="Lihat detail kegiatan &amp; RAB (read-only)">
+              Detail &rarr;
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+  openModal({
+    title: escapeHtml(prog.nama),
+    subtitle: 'Data DPPK &rsaquo; Detail Program &amp; Daftar Kegiatan',
+    size: 'xl',
+    hideConfirm: true,
+    cancelText: 'Tutup',
+    contentHtml: `
+      ${hasActiveFilter ? `
+        <div class="detail-readonly-banner">
+          <span>Menampilkan seluruh ${formatNumber(allProgKegs.length)} kegiatan milik Program ini secara lengkap (termasuk di luar filter tabel aktif).</span>
+        </div>
+      ` : ''}
+
+      <div class="detail-summary-grid">
+        <div class="detail-summary-card">
+          <div class="detail-summary-label">Total Kegiatan</div>
+          <div class="detail-summary-value" style="color:#059669;">${formatNumber(allProgKegs.length)} Kegiatan</div>
+        </div>
+        <div class="detail-summary-card">
+          <div class="detail-summary-label">Sub Satuan Kerja</div>
+          <div class="detail-summary-value" style="color:#4f46e5;">${formatNumber(uniqueSubSatkers.length)} Sub Satker</div>
+        </div>
+        <div class="detail-summary-card">
+          <div class="detail-summary-label">Total Anggaran Program</div>
+          <div class="detail-summary-value font-mono" style="color:var(--primary-700);">${formatRupiah(totalAnggaranProg)}</div>
+        </div>
+      </div>
+
+      ${subSatkerChipsHtml}
+
+      <div class="surface-card">
+        <div style="padding:12px 16px; border-bottom:1px solid var(--border-color); background:var(--slate-50); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <span class="text-xs font-bold" style="color:var(--slate-700); text-transform:uppercase; letter-spacing:0.03em;">
+            Daftar Kegiatan dalam Program Ini
+          </span>
+          <span class="text-xs text-muted">Klik 2 kali baris kegiatan atau tombol Detail untuk melihat rincian RAB</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:60px;" class="text-center">KODE</th>
+                <th style="min-width:175px;">SATUAN KERJA &amp; SUB SATKER</th>
+                <th style="min-width:230px;">KEGIATAN</th>
+                <th style="min-width:165px;">WAKTU PELAKSANAAN</th>
+                <th style="width:95px;" class="text-center">ITEM RAB</th>
+                <th style="width:145px;" class="text-right">ANGGARAN</th>
+                <th style="width:90px;" class="text-center">DETAIL</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+            <tfoot>
+              <tr style="background:var(--slate-100); font-weight:800;">
+                <td colspan="5" class="text-right">TOTAL ANGGARAN PROGRAM</td>
+                <td class="text-right font-mono" style="color:var(--primary-800); font-size:14px;">${formatRupiah(totalAnggaranProg)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    `,
+    onMount: (overlay) => {
+      const openChildDetail = (kegId) => {
+        openKegiatanDetailModal(kegId, {
+          onBackToProgram: () => openProgramDetailModal(prog.id)
+        });
+      };
+
+      overlay.querySelectorAll('[data-btn-view-keg-detail]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const kegId = btn.getAttribute('data-btn-view-keg-detail');
+          if (kegId) openChildDetail(kegId);
+        });
+      });
+
+      overlay.querySelectorAll('tr[data-modal-open-keg]').forEach(row => {
+        row.addEventListener('dblclick', (e) => {
+          if (e.target.closest('button, a, input, select')) return;
+          const kegId = row.getAttribute('data-modal-open-keg');
+          if (kegId) openChildDetail(kegId);
+        });
+      });
     }
   });
 }
