@@ -352,20 +352,26 @@
   margin: 0;
 }
 
-/* Mode Gelap (Dark Mode) */
+/* Mode Gelap (Dark Mode) — Abu-Abu Gelap Netral, Redam Kontras, & Sidebar Selaras */
 body.dark-mode {
-  --bg-app: #0b1120;
+  --bg-app: #111827;
   --bg-surface: #1e293b;
-  --text-main: #f8fafc;
+  --text-main: #f1f5f9;
   --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --border-color: #334155;
-  --slate-50: #0f172a;
+  --text-muted: #a8b8cc;
+  --border-color: #2e3b4e;
+  --slate-50: #162032;
   --slate-100: #1e293b;
-  --slate-200: #334155;
+  --slate-200: #2b384e;
+  --slate-300: #3a4a63;
+  --slate-400: #94a3b8;
+  --slate-500: #94a3b8;
+  --slate-600: #cbd5e1;
   --slate-700: #e2e8f0;
   --slate-800: #f1f5f9;
-  --slate-900: #ffffff;
+  --slate-900: #f8fafc;
+  --primary-800: #93c5fd;
+  --primary-900: #e2e8f0;
 }
 
 body.dark-mode .topbar,
@@ -375,8 +381,89 @@ body.dark-mode .kal-summary-card,
 body.dark-mode .kal-day-cell,
 body.dark-mode .form-control {
   background-color: #1e293b;
+  color: #f1f5f9;
+  border-color: #2e3b4e;
+}
+
+body.dark-mode .topbar {
+  background-color: #162032;
+  border-bottom-color: #263449;
+}
+
+body.dark-mode .topbar-user-chip,
+body.dark-mode .sync-pill,
+body.dark-mode .mobile-menu-btn {
+  background-color: #1e293b;
+  border-color: #2e3b4e;
+  color: #e2e8f0;
+}
+
+/* Sidebar Dark Mode: Deep Slate-Navy yang tenang & menyatu dengan tema gelap */
+body.dark-mode .sidebar {
+  background: linear-gradient(180deg, #141e30 0%, #0f172a 100%);
+  border-right: 1px solid #263449;
+  box-shadow: 4px 0 20px rgba(0, 0, 0, 0.35);
+}
+
+body.dark-mode .brand-logo {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.25);
+}
+
+body.dark-mode .sidebar-collapse-btn {
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+}
+
+body.dark-mode .sidebar-collapse-btn:hover {
+  background: rgba(148, 163, 184, 0.22);
   color: #f8fafc;
-  border-color: #334155;
+}
+
+body.dark-mode .nav-section-label {
+  color: #64748b;
+}
+
+body.dark-mode .nav-divider {
+  background: #243247;
+}
+
+body.dark-mode .nav-item {
+  color: #cbd5e1;
+}
+
+body.dark-mode .nav-item:hover {
+  background: rgba(148, 163, 184, 0.12);
+  color: #f8fafc;
+}
+
+body.dark-mode .nav-item.active {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  box-shadow: none;
+}
+
+body.dark-mode .nav-badge {
+  background: rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
+}
+
+body.dark-mode .nav-item.active .nav-badge {
+  background: rgba(59, 130, 246, 0.28);
+  color: #dbeafe;
+}
+
+body.dark-mode .sidebar-quote-card {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: #263449;
+  color: #cbd5e1;
+}
+
+body.dark-mode .sidebar-footer {
+  border-top-color: #243247;
+  color: #64748b;
 }
 
 /* Mobile Bottom Navigation Bar (Icon Bulat Masing-Masing Menu) */

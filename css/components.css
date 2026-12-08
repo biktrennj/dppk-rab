@@ -2272,3 +2272,280 @@ body.dark-mode .detail-readonly-banner {
   border-color: rgba(96, 165, 250, 0.35);
   color: #bfdbfe;
 }
+
+/* ============================================================================
+   DARK MODE REFINEMENT:
+   1. Redam warna Summary KPI Card & Badge (Muted Tinted Dark + Aksen Border)
+   2. Pertegas Hierarki Baris Tabel Program (Induk) vs Kegiatan (Anak)
+   3. Naikkan Kontras Teks Kecil, Anggaran, & Beri Jarak pada Chip Tanggal
+   4. Pastikan Modal, Tombol Sekunder, & Kartu Detail Selaras di Mode Gelap
+   ============================================================================ */
+
+/* 1. Summary KPI Cards (Shape Blue / Green / Orange) — Muted & Tenang */
+body.dark-mode .shape-kpi-card {
+  box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.35);
+  color: #f1f5f9;
+}
+
+body.dark-mode .shape-kpi-card.shape-blue {
+  background: linear-gradient(135deg, #1b283f 0%, #1e293b 100%);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  border-left: 4px solid #60a5fa;
+}
+
+body.dark-mode .shape-kpi-card.shape-blue .shape-kpi-label {
+  color: #93c5fd;
+}
+
+body.dark-mode .shape-kpi-card.shape-blue .shape-kpi-icon {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+body.dark-mode .shape-kpi-card.shape-green {
+  background: linear-gradient(135deg, #162b2a 0%, #1e293b 100%);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  border-left: 4px solid #34d399;
+}
+
+body.dark-mode .shape-kpi-card.shape-green .shape-kpi-label {
+  color: #6ee7b7;
+}
+
+body.dark-mode .shape-kpi-card.shape-green .shape-kpi-icon {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+body.dark-mode .shape-kpi-card.shape-orange {
+  background: linear-gradient(135deg, #2c2419 0%, #1e293b 100%);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  border-left: 4px solid #fbbf24;
+}
+
+body.dark-mode .shape-kpi-card.shape-orange .shape-kpi-label {
+  color: #fcd34d;
+}
+
+body.dark-mode .shape-kpi-card.shape-orange .shape-kpi-icon {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+body.dark-mode .shape-kpi-value {
+  color: #f8fafc;
+}
+
+body.dark-mode .kpi-card {
+  background: #1e293b;
+  border-color: #2e3b4e;
+}
+
+body.dark-mode .kpi-icon.emerald {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+body.dark-mode .kpi-icon.indigo {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+}
+
+body.dark-mode .kpi-icon.amber {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+body.dark-mode .kpi-icon.rose {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+}
+
+/* 2. Badges — Versi Muted Gelap Lembut + Border Halus */
+body.dark-mode .badge-emerald {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.26);
+}
+
+body.dark-mode .badge-indigo {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+  border: 1px solid rgba(129, 140, 248, 0.28);
+}
+
+body.dark-mode .badge-amber {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fcd34d;
+  border: 1px solid rgba(251, 191, 36, 0.26);
+}
+
+body.dark-mode .badge-slate {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+body.dark-mode .badge-rose {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+  border: 1px solid rgba(251, 113, 133, 0.26);
+}
+
+/* 3. Hierarki Baris Tabel: Program (Induk) vs Kegiatan (Anak) */
+body.dark-mode .data-table thead th {
+  background: #162032;
+  color: #cbd5e1;
+  border-bottom-color: #2e3b4e;
+}
+
+body.dark-mode .data-table td {
+  color: #e2e8f0;
+  border-bottom-color: #2a374b;
+}
+
+body.dark-mode .data-table tbody tr {
+  background-color: #1e293b;
+}
+
+body.dark-mode .data-table tbody tr:hover {
+  background-color: #263549;
+}
+
+body.dark-mode .data-table tr.program-header-row {
+  background: linear-gradient(90deg, #24334a 0%, #1e2b3e 100%);
+  border-top: 2px solid rgba(96, 165, 250, 0.42);
+  box-shadow: inset 3px 0 0 #60a5fa;
+}
+
+body.dark-mode .data-table tr.program-header-row:hover,
+body.dark-mode .data-table tr.program-header-row:hover td {
+  background: #2a3b54;
+}
+
+body.dark-mode .data-table tr.program-header-row td {
+  color: #f8fafc;
+  font-weight: 800;
+  border-bottom-color: #33455f;
+}
+
+body.dark-mode .data-table tr[data-dblclick-keg] td:first-child {
+  padding-left: 18px;
+  color: #a8b8cc;
+  font-weight: 600;
+}
+
+body.dark-mode .data-table tr[data-dblclick-keg]:hover td,
+body.dark-mode tr[data-modal-open-keg]:hover td {
+  background-color: #263549;
+}
+
+body.dark-mode .data-table tfoot tr {
+  background: #162032 !important;
+  border-top: 2px solid #33455f;
+}
+
+body.dark-mode .data-table tfoot td {
+  color: #f1f5f9;
+}
+
+/* 4. Teks Kecil, Kolom Anggaran, & Chip Tanggal Lebih Jelas dan Berjarak */
+body.dark-mode .text-muted,
+body.dark-mode .card-subtitle,
+body.dark-mode .modal-subtitle {
+  color: #a8b8cc;
+}
+
+body.dark-mode .multiline-cell {
+  color: #dbe4f0;
+}
+
+body.dark-mode .date-chip-list {
+  gap: 7px 6px;
+  margin-top: 6px;
+}
+
+body.dark-mode .date-chip {
+  background: #263449;
+  border-color: #3a4c66;
+  color: #e2e8f0;
+  padding: 3.5px 9px;
+  font-weight: 600;
+}
+
+body.dark-mode .data-table .font-mono[style*="primary-700"] {
+  color: #60a5fa !important;
+}
+
+body.dark-mode .data-table .font-mono[style*="slate-500"] {
+  color: #94a3b8 !important;
+}
+
+body.dark-mode [data-open-rab] {
+  color: #a5b4fc !important;
+  font-weight: 600;
+}
+
+body.dark-mode [data-open-rab]:hover {
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe !important;
+}
+
+/* 5. Modal, Tombol Sekunder, Tabel Metadata & Kartu Per Waktu di Mode Gelap */
+body.dark-mode .modal-card {
+  background: #1e293b;
+  border: 1px solid #2e3b4e;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+}
+
+body.dark-mode .modal-header {
+  background: #162032;
+  border-bottom-color: #2e3b4e;
+}
+
+body.dark-mode .modal-title {
+  color: #f8fafc;
+}
+
+body.dark-mode .modal-footer {
+  background: #162032;
+  border-top-color: #2e3b4e;
+}
+
+body.dark-mode .btn-secondary {
+  background: #263449;
+  color: #e2e8f0;
+  border-color: #3a4c66;
+}
+
+body.dark-mode .btn-secondary:hover {
+  background: #31425c;
+  color: #ffffff;
+}
+
+body.dark-mode .keg-meta-table th {
+  background: #162032;
+  color: #cbd5e1;
+  border-color: #2e3b4e;
+}
+
+body.dark-mode .keg-meta-table td {
+  background: #1e293b;
+  color: #f1f5f9;
+  border-color: #2e3b4e;
+}
+
+body.dark-mode .per-waktu-card {
+  background: #1e293b;
+  border-color: #2e3b4e;
+}
+
+body.dark-mode .per-waktu-card-header {
+  background: linear-gradient(90deg, #1e3a5f 0%, #243b5e 100%);
+  border-bottom: 1px solid #334e75;
+}
+
+body.dark-mode .datekeeper-box {
+  background: #162032;
+  border-color: #2e3b4e;
+}
